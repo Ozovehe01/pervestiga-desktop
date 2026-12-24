@@ -19,12 +19,7 @@ jobs:
           app: windows/build/compose/binaries/main/app/Pervestiga/Pervestiga.exe
       - name: Install it
         shell: pwsh
-        run: |
-          $exe = Get-ChildItem windows/build/compose/binaries/main/exe/*.exe | Select-Object -First 1
-          $p = Start-Process $exe.FullName -ArgumentList "/qn", "/l*v", "$env:RUNNER_TEMP\install.txt" -PassThru -Wait
-          "The installer ended with $($p.ExitCode)"
-          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Pervestiga\Pervestiga.exe")) { Get-Content "$env:RUNNER_TEMP\install.txt" -Tail 40 -ErrorAction SilentlyContinue; exit 1 }
-          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "Pervestiga*" | ForEach-Object { $_.FullName }
+        run: windows/install.ps1 (Get-ChildItem windows/build/compose/binaries/main/exe/*.exe | Select-Object -First 1).FullName
       - name: Use it
         shell: pwsh
         run: windows/look.ps1 "$env:LOCALAPPDATA\Programs\Pervestiga\Pervestiga.exe" "$env:RUNNER_TEMP\pictures"

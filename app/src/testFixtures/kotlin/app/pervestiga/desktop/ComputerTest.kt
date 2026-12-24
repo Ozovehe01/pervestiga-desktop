@@ -126,6 +126,8 @@ abstract class ComputerTest(private val computer: Computer) {
         shell.until("it wait") { Regex("(?m)^waiting").containsMatchIn(it) }
         shell.type("\u0003")
         shell.until("it stop") { "KeyboardInterrupt" in it }
+        // Windows drops what is typed while Ctrl C is being heard: the next command is for the prompt, once it is back.
+        shell.until("the prompt again") { "KeyboardInterrupt" in it && it.substringAfterLast("KeyboardInterrupt").isNotBlank() }
         shell.type("exit\r")
         runBlocking { repeat(100) { if (!shell.ended.value) delay(100) } }
         assertTrue(shell.text(), shell.ended.value)
