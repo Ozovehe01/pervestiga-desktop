@@ -1,0 +1,13 @@
+# What only the desktop app uses. Everything else has the Android app's versions (shared/gradle/libs.versions.toml).
+[versions]
+compose = "1.12.2"
+pty4j = "0.13.12"
+
+[libraries]
+compose-desktop = { module = "org.jetbrains.compose.desktop:desktop", version.ref = "compose" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.9.0" }
+pty4j = { module = "org.jetbrains.pty4j:pty4j", version.ref = "pty4j" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version = "2.0.17" }
+
+[plugins]
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }

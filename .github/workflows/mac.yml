@@ -1,0 +1,30 @@
+name: Mac
+on:
+  push:
+    paths: [mac/**, app/**, shared, gradle/**, "*.kts", gradle.properties, .github/actions/**, .github/workflows/mac.yml]
+  workflow_dispatch:
+concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: apple, on: macos-latest }
+          - { chip: intel, on: macos-15-intel }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: ./.github/actions/build
+        with:
+          system: mac
+          pack: packageDmg
+          app: mac/build/compose/binaries/main/app/Pervestiga.app/Contents/MacOS/Pervestiga
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pervestiga-mac-${{ matrix.chip }}
+          path: mac/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error

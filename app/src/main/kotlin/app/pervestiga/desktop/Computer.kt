@@ -1,0 +1,45 @@
+package app.pervestiga.desktop
+
+import java.io.File
+
+/** How a terminal's shell is started: the command, and what it has in its environment besides the user's own. */
+class ShellStart(val command: List<String>, val env: Map<String, String> = emptyMap())
+
+/**
+ * What differs between Windows, Mac and Linux: there is one of these in each one's folder, and nothing else in the
+ * app asks what system it is on.
+ */
+interface Computer {
+    /** Where the app keeps its own records, apart from the notes. */
+    val own: File
+
+    /** Where the notes are: real folders, in plain sight. */
+    val notes: File get() = File(System.getProperty("user.home"), "Pervestiga")
+
+    /** The folder with the programs of a Python environment, and Python's name there. */
+    val programs: String get() = "bin"
+    val python: String get() = "$programs/python3"
+
+    /** The name of a bundled program. */
+    fun program(name: String): String = name
+
+    /** Where programs are looked for, as in the user's own terminal: an app started from its icon isn't told. */
+    val path: String get() = System.getenv("PATH").orEmpty()
+
+    /** The user's own shell. [environment] is the note's Python environment, to be in use when it is ready to type in; [work]: a folder for what the shell reads as it starts. */
+    fun shell(environment: File?, work: File): ShellStart
+
+    /** What runs one command line in a cell (!pip list), before the line itself. */
+    val command: List<String>
+
+    /** Shows a file or a folder in the system's own file manager. */
+    fun reveal(file: File)
+}
+
+/** A folder on the way to a program, before the ones that are there. */
+internal fun Computer.pathWith(environment: File?): String =
+    if (environment == null) path else File(environment, programs).path + File.pathSeparator + path
+
+/** The environment variables that say a Python environment is in use, as its own `activate` does. */
+fun Computer.using(environment: File?): Map<String, String> =
+    if (environment == null) mapOf("PATH" to path) else mapOf("PATH" to pathWith(environment), "VIRTUAL_ENV" to environment.path)

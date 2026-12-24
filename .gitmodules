@@ -1,0 +1,4 @@
+[submodule "shared"]
+	path = shared
+	url = https://github.com/Ozovehe01/pervestiga-android
+	branch = claude/ozovehe1-to-ozovehe01-ujv9v8

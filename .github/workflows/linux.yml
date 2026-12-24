@@ -1,0 +1,29 @@
+name: Linux
+on:
+  push:
+    paths: [linux/**, app/**, shared, gradle/**, "*.kts", gradle.properties, .github/actions/**, .github/workflows/linux.yml]
+  workflow_dispatch:
+concurrency: { group: "linux-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  build:
+    # The oldest there is: what is built on it installs on it and on everything newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: ./.github/actions/build
+        with:
+          system: linux
+          pack: packageDeb
+          app: linux/build/compose/binaries/main/app/pervestiga/bin/pervestiga
+      - name: Pack for any Linux
+        run: tar -C linux/build/compose/binaries/main/app -czf pervestiga-linux.tar.gz pervestiga
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pervestiga-linux
+          path: |
+            linux/build/compose/binaries/main/deb/*.deb
+            pervestiga-linux.tar.gz
+          if-no-files-found: error

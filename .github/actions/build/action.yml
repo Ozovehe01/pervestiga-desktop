@@ -1,0 +1,37 @@
+name: Build and check
+description: Tests one system's app on that system, packs it, and tries the packed app.
+inputs:
+  system:
+    description: The folder of the system (windows, mac, linux)
+    required: true
+  pack:
+    description: The Gradle task that makes its installer
+    required: true
+  app:
+    description: The packed program, from the repository's root
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: gradle/actions/setup-gradle@v4
+    - name: Test
+      shell: bash
+      run: ./gradlew :app:test :${{ inputs.system }}:test --continue
+    - name: Pack
+      shell: bash
+      run: ./gradlew :${{ inputs.system }}:createDistributable :${{ inputs.system }}:${{ inputs.pack }}
+    - name: Try the packed app
+      shell: bash
+      run: |
+        "${{ inputs.app }}" --check "$RUNNER_TEMP/check.txt" || failed=1
+        cat "$RUNNER_TEMP/check.txt"
+        exit ${failed:-0}
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: reports-${{ inputs.system }}-${{ runner.arch }}
+        path: "*/build/reports/tests"

@@ -1,0 +1,134 @@
+package app.pervestiga.desktop
+
+import app.pervestiga.core.Screen
+import app.pervestiga.core.TerminalAnswers
+import app.pervestiga.core.Tty
+import com.pty4j.PtyProcess
+import com.pty4j.PtyProcessBuilder
+import com.pty4j.WinSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+
+/**
+ * One terminal: the user's own shell, in the note's folder, with the note's Python in use. It is a terminal as any
+ * other on the computer: every program works in it, with the sign-ins the user already has.
+ */
+class Shell internal constructor(private val computer: Computer, private val environments: Environments, private val folder: File, private val work: File, val number: Int, size: Tty, private val scope: CoroutineScope) {
+    /** What it shows. Held (synchronized) while it is read or written. */
+    val screen = Screen(size.columns, size.lines)
+    /** Goes up each time the screen has changed. */
+    val drawn: StateFlow<Long> get() = draws
+    private val draws = MutableStateFlow(0L)
+    /** Its shell has ended: it takes nothing more. */
+    val ended: StateFlow<Boolean> get() = over
+    private val over = MutableStateFlow(false)
+
+    @Volatile private var size = size
+    @Volatile private var process: PtyProcess? = null
+    @Volatile private var closed = false
+    private val answers = TerminalAnswers()
+    /** What is typed, in its order; also what is typed before the shell is there. */
+    private val keys = LinkedBlockingQueue<ByteArray>()
+
+    internal fun start() = scope.launch(Dispatchers.IO) {
+        val environment = try {
+            environments.make(folder) { show("$it…\r\n") }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // A terminal without the note's Python is still a terminal.
+            show("${e.message}\r\n")
+            null
+        }
+        if (closed) return@launch end()
+        try {
+            val start = computer.shell(environment, work)
+            val env = HashMap(System.getenv())
+            env.keys.removeAll { it == "PYTHONHOME" || it == "VIRTUAL_ENV" || (start.env.containsKey("PATH") && it.equals("PATH", true)) }
+            env += mapOf("TERM" to "xterm-256color", "COLORTERM" to "truecolor", "TERM_PROGRAM" to "Pervestiga")
+            env += start.env
+            val at = size
+            val p = PtyProcessBuilder(start.command.toTypedArray()).setEnvironment(env).setDirectory(folder.path)
+                .setInitialColumns(at.columns).setInitialRows(at.lines).setUseWinConPty(true).start()
+            process = p
+            if (size != at) resize(size)
+            if (closed) p.destroy()
+            Thread { runCatching { while (true) { val b = keys.take(); if (b.isEmpty()) break; p.outputStream.write(b); if (keys.isEmpty()) p.outputStream.flush() } } }.apply { isDaemon = true; start() }
+            val out = p.inputStream.reader()
+            val part = CharArray(1 shl 16)
+            while (true) {
+                val n = try { out.read(part) } catch (_: java.io.IOException) { -1 } // how Linux says the shell has ended
+                if (n < 0) break
+                show(String(part, 0, n))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            show("The terminal couldn’t be opened: ${e.message}\r\n")
+        } finally { end() }
+    }
+
+    private fun end() { keys.put(ByteArray(0)); over.value = true }
+
+    private fun show(text: String) {
+        val said = synchronized(screen) {
+            screen.feed(text)
+            answers.to(text, size) + screen.replies.also { screen.replies = "" }
+        }
+        if (said.isNotEmpty()) type(said)
+        draws.update { it + 1 }
+    }
+
+    fun type(text: String) { if (!over.value && text.isNotEmpty()) keys.put(text.toByteArray()) }
+
+    /** Text from the clipboard: marked as pasted for a program that asks for that, so it isn't run line by line. */
+    fun paste(text: String) {
+        val marked = synchronized(screen) { screen.marksPaste }
+        // Enter is what a terminal sends for a line's end; the mark's own end can't be among what is pasted.
+        val t = text.replace("\r\n", "\r").replace('\n', '\r')
+        type(if (marked) "\u001b[200~${t.replace("\u001b[201~", "")}\u001b[201~" else t)
+    }
+
+    fun resize(to: Tty) {
+        if (to.columns < 2 || to.lines < 2) return
+        size = to
+        synchronized(screen) { screen.resize(to.columns, to.lines) }
+        process?.let { p -> runCatching { p.winSize = WinSize(to.columns, to.lines) } }
+        draws.update { it + 1 }
+    }
+
+    /** Whether a program is running in it, besides the shell. */
+    val busy: Boolean get() = process?.let { p -> runCatching { ProcessHandle.of(p.pid()).map { h -> h.children().anyMatch { it.isAlive } }.orElse(false) }.getOrDefault(false) } == true
+
+    /** Closes it, with what runs in it. */
+    fun close() {
+        closed = true
+        val p = process ?: return
+        runCatching { ProcessHandle.of(p.pid()).ifPresent { h -> h.descendants().forEach { it.destroy() } } }
+        runCatching { p.destroy() }
+    }
+}
+
+/** The terminals of the open notes. They go on while the app is open, whatever note the user is in. */
+class Shells(private val computer: Computer, private val library: Library, private val environments: Environments, private val scope: CoroutineScope) {
+    private val open = MutableStateFlow<Map<String, List<Shell>>>(emptyMap())
+    val all: StateFlow<Map<String, List<Shell>>> = open
+
+    fun new(noteId: String, size: Tty = Tty(80, 24)): Shell {
+        val number = (open.value[noteId].orEmpty().maxOfOrNull { it.number } ?: 0) + 1
+        val shell = Shell(computer, environments, library.folder(noteId), File(library.work(noteId), "shell-$number"), number, size, scope)
+        open.update { it + (noteId to it[noteId].orEmpty() + shell) }
+        shell.start()
+        return shell
+    }
+
+    fun close(noteId: String, shell: Shell) {
+        shell.close()
+        open.update { m -> (m[noteId].orEmpty() - shell).let { if (it.isEmpty()) m - noteId else m + (noteId to it) } }
+    }
+
+    fun closeAll() { open.value.values.flatten().forEach { it.close() } }
+}

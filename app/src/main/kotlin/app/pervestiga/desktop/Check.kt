@@ -1,0 +1,42 @@
+package app.pervestiga.desktop
+
+import app.pervestiga.core.Cell
+import app.pervestiga.core.Op
+import app.pervestiga.core.RunOutcome
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import java.io.File
+
+/**
+ * `pervestiga --check <file>`: whether the app, as it is installed, works on this computer. In a note of its own, away
+ * from the user's, it runs a cell and a command in a terminal, and writes what came of it in [to]. 0 when all is well.
+ */
+internal fun check(computer: Computer, to: File): Int {
+    val dir = java.nio.file.Files.createTempDirectory("pervestiga").toFile()
+    val said = StringBuilder()
+    val well = try {
+        val bench = Workbench(object : Computer by computer { override val own = File(dir, "own"); override val notes = File(dir, "notes") })
+        runBlocking {
+            bench.library.open()
+            val note = bench.library.create("Check")
+            bench.library.change(Op.CreateCells(listOf(Cell("cell", Library.ME, note, "", "python", "import sys\nprint(sys.version)", 0, createdAt = "", updatedAt = ""))))
+            bench.cells.run(note, "cell").join()
+            val run = bench.library.data.value.cells.getValue("cell").lastRun!!
+            said.appendLine("Cell: ${run.outcome} ${run.stdout.trim()} ${run.errorLine.orEmpty()}")
+            val shell = bench.shells.new(note)
+            shell.type("echo one-\"two\"\r")
+            fun screen() = synchronized(shell.screen) { shell.screen.text() }
+            repeat(300) { if ("one-two" !in screen()) delay(100) }
+            said.appendLine("Terminal:\n${screen()}")
+            bench.shells.closeAll()
+            run.outcome == RunOutcome.Ok && "one-two" in screen()
+        }
+    } catch (e: Throwable) {
+        said.appendLine(e.stackTraceToString())
+        false
+    } finally {
+        dir.deleteRecursively()
+    }
+    to.writeText("$said\n${if (well) "Everything works." else "Something doesn’t work."}\n")
+    return if (well) 0 else 1
+}
