@@ -43,12 +43,19 @@ internal fun check(computer: Computer, to: File): Int {
             org.eclipse.jgit.api.Git.init().setBare(true).setInitialBranch("main").setDirectory(there).call().close()
             val saved = GitHub(File(dir, "key"), computer, home = File(dir, "home").toURI().toString().trimEnd('/')).put(bench.library.folder(note), "me/check", "Check", GitHub.Kept("key", "me")) { false }
             val kept = org.eclipse.jgit.api.Git.open(there).use { g -> g.log().add(g.repository.resolve("main")).call().first().shortMessage } == "Check"
-            said.appendLine("git: ${if (kept) "saved" else "not saved"} $saved")
+            // GitHub itself refuses a key that is none: all of the way there works. Without a connection there is nothing to tell.
+            val refused = try {
+                org.eclipse.jgit.api.Git.lsRemoteRepository().setRemote("https://github.com/Ozovehe01/none.git").setTimeout(30)
+                    .setCredentialsProvider(org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider("x-access-token", "none")).call()
+                "let in"
+            } catch (e: Exception) { generateSequence<Throwable>(e) { it.cause }.joinToString(" / ") { "${it::class.java.simpleName} ${it.message}" } }
+            val asked = "not authorized" in refused || "UnknownHostException" in refused || "ConnectException" in refused
+            said.appendLine("git: ${if (kept) "saved" else "not saved"} $saved, GitHub: $refused")
             val sealed = String(computer.unsealed(computer.sealed("one two".toByteArray()))) == "one two"
             // Signed in or not, our server is there to be asked; without a connection there is nothing to tell.
             val reached = runCatching { Net.ask("GET", Site.ours.web + "/api/usage").status }.getOrElse { if (it is java.io.IOException) 401 else throw it } == 401
             said.appendLine("Sign-in: ${if (sealed) "sealed" else "not sealed"}, ${if (reached) "asked for" else "not asked for"}")
-            run.outcome == RunOutcome.Ok && commands && kept && sealed && reached && "one-two" in screen()
+            run.outcome == RunOutcome.Ok && commands && kept && asked && sealed && reached && "one-two" in screen()
         }
     } catch (e: Throwable) {
         said.appendLine(e.stackTraceToString())
