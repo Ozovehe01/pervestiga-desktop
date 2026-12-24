@@ -36,6 +36,7 @@ compose.desktop.application {
         packageName = "pervestiga"
         packageVersion = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vendor = "Pervestiga"
+        modules("java.net.http") // Net.kt
         description = "A lab notebook on your own computer"
         @Suppress("UNCHECKED_CAST")
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)

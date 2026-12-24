@@ -29,7 +29,11 @@ internal fun check(computer: Computer, to: File): Int {
             repeat(300) { if ("one-two" !in screen()) delay(100) }
             said.appendLine("Terminal: ${shell.problem.value.orEmpty()}\n${screen()}")
             bench.shells.closeAll()
-            run.outcome == RunOutcome.Ok && "one-two" in screen()
+            val sealed = String(computer.unsealed(computer.sealed("one two".toByteArray()))) == "one two"
+            // Signed in or not, our server is there to be asked; without a connection there is nothing to tell.
+            val reached = runCatching { Net.ask("GET", Site.ours.web + "/api/usage").status }.getOrElse { if (it is java.io.IOException) 401 else throw it } == 401
+            said.appendLine("Sign-in: ${if (sealed) "sealed" else "not sealed"}, ${if (reached) "asked for" else "not asked for"}")
+            run.outcome == RunOutcome.Ok && sealed && reached && "one-two" in screen()
         }
     } catch (e: Throwable) {
         said.appendLine(e.stackTraceToString())

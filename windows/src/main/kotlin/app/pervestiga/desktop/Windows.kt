@@ -3,6 +3,7 @@ package app.pervestiga.desktop
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.ptr.IntByReference
 import java.io.File
 
@@ -47,6 +48,10 @@ object Windows : Computer {
 
     @Suppress("FunctionName")
     private interface Dwm : Library { fun DwmSetWindowAttribute(window: Pointer, what: Int, to: IntByReference, size: Int): Int }
+
+    /** By Windows itself, with the user's own sign-in to it (DPAPI). */
+    override fun sealed(bytes: ByteArray): ByteArray = Crypt32Util.cryptProtectData(bytes)
+    override fun unsealed(bytes: ByteArray): ByteArray = Crypt32Util.cryptUnprotectData(bytes)
 
     override fun reveal(file: File) {
         ProcessBuilder(if (file.isDirectory) listOf("explorer.exe", file.path) else listOf("explorer.exe", "/select,", file.path)).start()

@@ -29,6 +29,10 @@ interface Computer {
     /** The user's own shell. [environment] is the note's Python environment, to be in use when it is ready to type in; [work]: a folder for what the shell reads as it starts. */
     fun shell(environment: File?, work: File): ShellStart
 
+    /** What only this user may read, on the disk: sealed so that nobody else, and no copy of the file elsewhere, can open it, where the system can. */
+    fun sealed(bytes: ByteArray): ByteArray = bytes
+    fun unsealed(bytes: ByteArray): ByteArray = bytes
+
     /** Shows a file or a folder in the system's own file manager. */
     fun reveal(file: File)
 

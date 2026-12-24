@@ -46,7 +46,7 @@ class MainWindow(private val desk: Desk) {
     fun key(e: KeyEvent): Boolean {
         // The letter that goes with a shortcut isn't written anywhere.
         e.awtEventOrNull?.let { k -> if (k.id == java.awt.event.KeyEvent.KEY_TYPED && k.isControlDown && !k.isAltDown && !k.isAltGraphDown) return true }
-        if (e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
+        if (desk.signingIn != null || e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
         when {
             e.key == Key.Grave -> desk.page?.let { p ->
                 if (desk.typing) return@let runCatching { p.body.focus.requestFocus() }
@@ -82,6 +82,7 @@ class MainWindow(private val desk: Desk) {
                         if (page == null) Nothing() else androidx.compose.runtime.key(page) { Panes(page.id) { NotePane(desk, page, it.takesFiles(desk::bring)) } }
                     }
                 }
+                desk.signingIn?.let { SignInScreen(desk.bench.account, it.why, desk::signedIn) }
             }
         }
     }

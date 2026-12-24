@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":app"))
     implementation(compose.desktop.windows_x64)
     implementation(desktop.jna)
+    implementation(desktop.jna.platform)
     testImplementation(testFixtures(project(":app")))
 }
 
@@ -31,6 +32,7 @@ compose.desktop.application {
         packageName = "Pervestiga"
         packageVersion = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vendor = "Pervestiga"
+        modules("java.net.http") // Net.kt
         description = "A lab notebook on your own computer"
         @Suppress("UNCHECKED_CAST")
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)

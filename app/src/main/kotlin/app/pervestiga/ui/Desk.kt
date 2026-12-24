@@ -48,6 +48,15 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     /** The terminal in view, for each note. */
     var shown by mutableStateOf<Map<String, Shell>>(emptyMap())
 
+    /** Signing in is in front: what for, and what waits for it. */
+    var signingIn by mutableStateOf<SigningIn?>(null); private set
+    class SigningIn(val why: String, val then: () -> Unit)
+
+    /** Does what needs the account: at once, or once the user has signed in. Whoever turns back is left where they were. */
+    fun withAccount(why: String, then: () -> Unit) { if (bench.account.who.value?.name != null) then() else signingIn = SigningIn(why, then) }
+    fun signedIn(yes: Boolean) { val s = signingIn; signingIn = null; if (yes) s?.then?.invoke() }
+    fun signOut() = tried { bench.account.signOut() }
+
     init { set { it } }
 
     fun open(id: String) {

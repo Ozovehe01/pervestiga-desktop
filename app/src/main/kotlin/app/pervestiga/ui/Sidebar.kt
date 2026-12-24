@@ -195,6 +195,11 @@ private fun SettingsMenu(desk: Desk) {
             Text("Theme", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint)
             ThemeChoice.entries.forEach { c -> MenuRow(c.label, { open = false; desk.set { it.copy(theme = c.name) } }, chosen = ThemePref.current.value == c) }
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
+            val who by desk.bench.account.who.collectAsState()
+            Text(who?.let { it.name ?: it.email } ?: "Account", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint)
+            if (who == null) MenuRow("Sign in", { open = false; desk.withAccount("Notes, cells and the terminal work without an account.") {} })
+            else MenuRow("Sign out", { open = false; desk.signOut() })
+            Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })
             Release.VERSION?.let { Text("Version $it", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint) }

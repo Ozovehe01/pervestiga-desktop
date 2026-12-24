@@ -17,6 +17,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val environments = Environments(computer, program(computer, "uv"))
     val cells = Cells(computer, library, environments, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
+    val account = Account(File(computer.own, "account"), computer) { address -> java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
     /** Notes whose folders are on their way to another name or place: no terminal is opened in them meanwhile. */

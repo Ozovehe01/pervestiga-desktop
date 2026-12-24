@@ -34,6 +34,7 @@ dependencies {
 // What runs a cell and keeps its figures and tables is the phone's own, and so are the letters.
 tasks.processResources {
     into("font") { from(shared.resolve("app/src/main/res/font")) { include("*.ttf") } }
+    from(shared.resolve("app/pervestiga.properties"))
     into("python") { from(shared.resolve("app/src/main/python/pv_capture.py"), shared.resolve("engine/src/main/resources/linux/cell.py")) }
 }
 
