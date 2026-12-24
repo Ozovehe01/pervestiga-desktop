@@ -17,7 +17,9 @@ import app.pervestiga.core.Tty
 import app.pervestiga.core.Workspace
 import app.pervestiga.core.editPart
 import app.pervestiga.core.leftOut
+import app.pervestiga.core.isJunction
 import app.pervestiga.core.readPage
+import app.pervestiga.core.real
 import app.pervestiga.core.writeWhole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -223,8 +225,6 @@ class LocalMachine(
         return (if (f.isAbsolute) f else File(cwd(), p)).toPath().normalize().toFile()
     }
 
-    /** Where links lead, as far as the path is there. */
-    private fun real(f: File) = runCatching { f.canonicalFile }.getOrDefault(f)
     override fun inside(path: String): String? {
         val home = real(folder).toPath()
         val f = real(place(path)).toPath()
@@ -265,7 +265,7 @@ class LocalMachine(
         fun walk(dir: File, at: String) {
             for (f in dir.listFiles().orEmpty()) {
                 val path = if (at.isEmpty()) f.name else "$at/${f.name}"
-                if (left(path)) continue
+                if (left(path) || f.isDirectory && isJunction(f)) continue
                 if (f.isDirectory && !java.nio.file.Files.isSymbolicLink(f.toPath())) walk(f, path) else out[path] = Stamp(f.length(), f.lastModified())
             }
         }

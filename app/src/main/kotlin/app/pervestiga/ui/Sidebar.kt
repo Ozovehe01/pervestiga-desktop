@@ -143,8 +143,10 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
 @Composable
 private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<Project>, depth: Int, ask: (Asked) -> Unit) {
     var moving by remember { mutableStateOf(false) }
-    Entry(displayTitle(note.title), note.id == desk.page?.id, { desk.open(note.id) }, depth = depth, running = running, pinned = note.pinnedAt != null, onMenuClosed = { moving = false }, menu = { close ->
-        if (moving) {
+    var exporting by remember { mutableStateOf(false) }
+    Entry(displayTitle(note.title), note.id == desk.page?.id, { desk.open(note.id) }, depth = depth, running = running, pinned = note.pinnedAt != null, onMenuClosed = { moving = false; exporting = false }, menu = { close ->
+        if (exporting) app.pervestiga.core.ExportFormat.entries.forEach { f -> MenuRow(f.label, { close(); desk.export(note.id, f) }) }
+        else if (moving) {
             if (note.projectId != null) MenuRow("No project", { close(); desk.move(note.id, null) })
             projects.filter { it.id != note.projectId }.forEach { p -> MenuRow(p.name, { close(); desk.move(note.id, p.id) }) }
         } else {
@@ -153,6 +155,7 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
             if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Turn off sync", { close(); desk.unsyncing = note.id }) else MenuRow("Sync this note", { close(); desk.sync(note.id) })
             MenuRow("Rename", { close(); ask(Asked.Rename(note)) })
             if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
+            MenuRow("Export…", { exporting = true })
             MenuRow("Delete", { close(); ask(Asked.Delete(note)) }, color = t.fail)
         }
     })

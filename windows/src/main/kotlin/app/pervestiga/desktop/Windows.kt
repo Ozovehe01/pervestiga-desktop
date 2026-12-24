@@ -31,24 +31,29 @@ object Windows : Computer {
      * The command is read from a file and run as if typed: its length has no limit, nothing in it needs quoting, and
      * it is no script file, which this computer may not allow. It ends as its last line did.
      */
-    override fun command(text: String, work: File, typed: Boolean): ShellStart {
+    override fun command(text: String, work: File, typed: Boolean) = command(text, work, typed, powerShell?.path ?: "powershell.exe")
+    internal fun command(text: String, work: File, typed: Boolean, program: String): ShellStart {
         File(work, "command").writeText("$BEFORE\n$text\n$AFTER")
         return ShellStart(
-            listOfNotNull(powerShell?.path ?: "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive".takeUnless { typed }, "-Command", ". ([scriptblock]::Create([IO.File]::ReadAllText(\$env:PV_COMMAND)))"),
+            listOfNotNull(program, "-NoLogo", "-NoProfile", "-NonInteractive".takeUnless { typed }, "-Command", ". ([scriptblock]::Create([IO.File]::ReadAllText(\$env:PV_COMMAND)))"),
             mapOf("PV_COMMAND" to File(work, "command").path, "PV_END" to File(work, "folder").path),
         )
     }
-    /** Words in UTF-8 both ways, lines as wide as they are written, and no progress bars drawn into the output. */
+    /**
+     * Words in UTF-8 both ways and in the files it writes, lines as wide as they are written, and no progress bars drawn
+     * into the output. Where the command left off is kept however it ends: by its last line, by exit, or by an error.
+     */
     private val BEFORE = """
         try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding ${'$'}false } catch {}
         ${'$'}OutputEncoding = New-Object Text.UTF8Encoding ${'$'}false
         ${'$'}ProgressPreference = 'SilentlyContinue'
+        if (${'$'}PSVersionTable.PSVersion.Major -lt 6) { foreach (${'$'}pvOne in 'Out-File', 'Set-Content', 'Add-Content', 'Get-Content', 'Export-Csv', 'Import-Csv', 'Select-String') { ${'$'}PSDefaultParameterValues["${'$'}{pvOne}:Encoding"] = 'utf8' } }
+        ${'$'}null = Register-EngineEvent PowerShell.Exiting -SupportEvent -Action { try { [IO.File]::WriteAllText(${'$'}env:PV_END, (Get-Location -PSProvider FileSystem).ProviderPath) } catch {} }
         try { ${'$'}pvSize = ${'$'}Host.UI.RawUI.BufferSize; if (${'$'}pvSize.Width -lt 200 -and [Console]::IsOutputRedirected) { ${'$'}pvSize.Width = 200; ${'$'}Host.UI.RawUI.BufferSize = ${'$'}pvSize } } catch {}
         ${'$'}global:LASTEXITCODE = 0
     """.trimIndent()
     private val AFTER = """
         ${'$'}pvWell = ${'$'}?
-        try { [IO.File]::WriteAllText(${'$'}env:PV_END, (Get-Location -PSProvider FileSystem).ProviderPath) } catch {}
         if (${'$'}pvWell) { exit 0 } elseif (${'$'}LASTEXITCODE) { exit ${'$'}LASTEXITCODE } else { exit 1 }
     """.trimIndent()
 

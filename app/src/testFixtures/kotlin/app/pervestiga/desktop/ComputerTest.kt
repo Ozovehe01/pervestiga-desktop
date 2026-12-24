@@ -119,6 +119,16 @@ abstract class ComputerTest(private val computer: Computer) {
         assertEquals(listOf("figure-1.pdf", "figure-1.png", "figure-1.svg"), File(folder, "results/cell-2").list()!!.sorted())
         assertTrue(File(bench.library.made(note, figure.outputs!!.dir), figure.outputs!!.items.single().files.getValue("png")).isFile)
 
+        // The whole note as a file, its figure and what was printed in it.
+        runBlocking {
+            val png = File(folder, "results/cell-2/figure-1.png").readBytes()
+            val book = String(bench.library.exported(note, app.pervestiga.core.ExportFormat.Ipynb))
+            assertTrue(java.util.Base64.getEncoder().encodeToString(png) in book && "é ✓" in book)
+            assertTrue("plt.title" in String(bench.library.exported(note, app.pervestiga.core.ExportFormat.Html)))
+            val zip = java.util.zip.ZipInputStream(bench.library.exported(note, app.pervestiga.core.ExportFormat.Md).inputStream())
+            assertTrue(generateSequence { zip.nextEntry }.map { it.name to zip.readBytes() }.toList().any { it.first.endsWith(".png") && it.second.contentEquals(png) })
+        }
+
         // Jupyter's own way to install and to run a command.
         val missing = run("import humanize")
         assertEquals("ModuleNotFoundError: No module named 'humanize'", missing.errorLine)

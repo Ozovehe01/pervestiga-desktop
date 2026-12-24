@@ -59,7 +59,7 @@ abstract class AssistantTest(private val here: Computer) {
         assertEquals(Wish.Kind.Command, a.asking!!.wish.kind)
         until { a.asking?.let { a.answer(true) }; !a.working }
         assertTrue(a.items.last().state.toString(), a.items.last().state is AgentState.Done)
-        assertEquals("new", File(dir, "made.txt").readText().trim())
+        assertTrue("new" in File(dir, "made.txt").readText())
         val said = asked.flatMap { r -> r.steps.flatMap { it.results } + r.results.orEmpty().map { it.text } }.joinToString("\n")
         assertTrue(said, "é" in said && Regex("Folder: .*sub").containsMatchIn(said) && "Exit code 3" in said && "made.txt" in said)
         a.undo(a.items.last())
@@ -212,6 +212,18 @@ abstract class AssistantTest(private val here: Computer) {
         java.nio.file.Files.createSymbolicLink(File(b.library.folder(id), "link").toPath(), away.toPath())
         assertNull(m.inside("link/x.txt")); assertNull(m.inside("../x.txt")); assertNull(m.inside("."))
         assertEquals("data/x.txt", m.inside("data/x.txt"))
+        // A link to what isn't there yet would make it there.
+        java.nio.file.Files.createSymbolicLink(File(b.library.folder(id), "later").toPath(), File(tmp.root, "none.txt").toPath())
+        assertNull(m.inside("later"))
+        if (here.system.startsWith("Windows")) {
+            assertEquals(0, ProcessBuilder("cmd", "/c", "mklink", "/J", File(b.library.folder(id), "joined").path, away.path).start().waitFor())
+            assertNull(m.inside("joined/x.txt"))
+            File(away, "theirs.txt").writeText("theirs")
+            val mark = m.mark("before")
+            val (_, end) = m.run("echo one > joined/theirs.txt", 30.0, null, mark, null, 0, null).let { r -> var o = r; while (o.done == null) o = m.poll(r.job, o.at, 1.0, null); "" to o }
+            assertTrue("one" in File(away, "theirs.txt").readText())
+            assertEquals(emptyList<Any>(), end.files) // not the note's: neither said nor undone to be
+        }
         assertNotNull(m.inside(File(b.library.folder(id), "a b.txt").path))
     }
 }

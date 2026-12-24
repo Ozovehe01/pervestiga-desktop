@@ -48,6 +48,17 @@ class LibraryTest {
         assertEquals("Steel", again.data.value.notes[a]!!.projectId)
     }
 
+    @Test fun anExportGoesWhereTheUserSaid() {
+        val lib = library()
+        val html = app.pervestiga.core.ExportFormat.Html
+        assertEquals("What-if.html", lib.exportName(runBlocking { lib.create("What if?") }, html))
+        val dir = tmp.newFolder()
+        assertEquals(File(dir, "a.HTML"), exportFile(File(dir, "a.HTML"), html)) // the system asked about it, if it was there
+        assertEquals(File(dir, "a.b.html"), exportFile(File(dir, "a.b"), html))
+        File(dir, "a.b.html").writeText("mine")
+        assertEquals(File(dir, "a.b (2).html"), exportFile(File(dir, "a.b"), html))
+    }
+
     @Test fun aFolderPutThereIsANote() = runBlocking {
         val lib = library()
         File(root, "Course/Week 1/cells").mkdirs()

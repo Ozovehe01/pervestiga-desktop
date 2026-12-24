@@ -10,6 +10,8 @@ import app.pervestiga.desktop.Page
 import app.pervestiga.desktop.Settings
 import app.pervestiga.desktop.Shell
 import app.pervestiga.desktop.Workbench
+import app.pervestiga.desktop.exportName
+import app.pervestiga.desktop.exported
 import app.pervestiga.desktop.said
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +127,17 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     private fun tried(what: suspend () -> Unit) = ui.launch {
         try { what() } catch (e: CancellationException) { throw e } catch (e: app.pervestiga.desktop.Refused) { problem = said(e) } catch (e: Exception) { problem = e.message ?: "That couldn’t be done." }
+    }
+
+    /** The note as a file where the user wants it: asked for with the system's own window. */
+    fun export(noteId: String, format: app.pervestiga.core.ExportFormat) = tried {
+        page?.takeIf { it.id == noteId }?.write()
+        val window = java.awt.Frame.getFrames().firstOrNull { it.isShowing }
+        val ask = java.awt.FileDialog(window, "Export note", java.awt.FileDialog.SAVE).apply { file = library.exportName(noteId, format); isVisible = true }
+        val file = app.pervestiga.desktop.exportFile(java.io.File(ask.directory ?: return@tried, ask.file ?: return@tried), format)
+        val bytes = library.exported(noteId, format)
+        try { kotlinx.coroutines.withContext(Dispatchers.IO) { file.writeBytes(bytes) } } catch (_: java.io.IOException) { throw app.pervestiga.core.FriendlyException("The file couldn’t be saved in ${file.parent}. Choose another folder.") }
+        told = "Saved as ${file.path}"
     }
 
     /** Shows it in the system's file manager. */
