@@ -43,6 +43,7 @@ compose.desktop.application {
             installationPath = "PervestigaApp"
             dirChooser = false
             menu = true
+            menuGroup = "Pervestiga"
             shortcut = true
             // The same for every version, so that a new one takes the place of the old.
             upgradeUuid = "5d0f3c0e-6f0b-4a55-9d0c-2f8a5a1f7c11"
