@@ -165,7 +165,7 @@ private fun Bar(desk: Desk, page: Page, block: MarkdownBlockState, runnable: Boo
 @Composable
 private fun AssistantOpener(desk: Desk, noteId: String) {
     val a = remember(noteId) { desk.bench.assistants.of(noteId) }
-    Named("Assistant  Ctrl Shift A") {
+    Named("Assistant  Ctrl Shift I") {
         if (a.asking != null) FilledBtn("Assistant asks", { desk.assistant() }, small = true, icon = Icons.Chat)
         else FilledBtn(if (a.working) "Assistant works" else "Assistant", { desk.assistant() }, small = true, variant = ButtonVariant.Neutral, icon = Icons.Chat)
     }

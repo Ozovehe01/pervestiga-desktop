@@ -220,7 +220,7 @@ private fun Keys(onClose: () -> Unit) = AlertDialog(
         Column {
             for ((what, key) in listOf(
                 "Run the cell" to "Ctrl Enter", "Run it and go to the next" to "Shift Enter", "Run it and add a cell below" to "Alt Enter", "Find and replace in the cell" to "Ctrl F",
-                "New note" to "Ctrl N", "Search notes" to "Ctrl Shift F", "To the terminal and back" to "Ctrl `",
+                "New note" to "Ctrl N", "Search notes" to "Ctrl Shift F", "To the terminal and back" to "Ctrl `", "Open and close the Assistant" to "Ctrl Shift I",
                 "Bold, italic, link" to "Ctrl B, I, K",
                 "Paste in the terminal" to (if (System.getProperty("os.name").startsWith("Windows")) "Ctrl V" else "Ctrl Shift V"),
             )) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {

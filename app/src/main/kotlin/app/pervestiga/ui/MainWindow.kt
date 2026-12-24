@@ -56,7 +56,7 @@ class MainWindow(private val desk: Desk) {
                 (desk.shown[p.id]?.takeIf { it in open } ?: open.lastOrNull())?.let { desk.show(p.id, it) } ?: desk.newShell(p.id)
             }
             e.key == Key.F && e.isShiftPressed -> runCatching { find.requestFocus() }
-            e.key == Key.A && e.isShiftPressed -> if (desk.page != null) { if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
+            e.key == Key.I && e.isShiftPressed -> if (desk.page != null) { if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
             // In a terminal these are the program's.
             desk.typing || e.isShiftPressed -> return false
             e.key == Key.N -> desk.newNote(desk.page?.let { desk.library.data.value.notes[it.id]?.projectId })
