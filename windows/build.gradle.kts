@@ -37,8 +37,9 @@ compose.desktop.application {
         windows {
             iconFile = file("pervestiga.ico")
             // Where Windows keeps programs that one person installed, apart from what the app keeps for itself.
+            // With "/": the packer is given this in a file in which a "\\" is lost.
             perUserInstall = true
-            installationPath = "Programs\\Pervestiga"
+            installationPath = "Programs/Pervestiga"
             menu = true
             shortcut = true
             // The same for every version, so that a new one takes the place of the old.
