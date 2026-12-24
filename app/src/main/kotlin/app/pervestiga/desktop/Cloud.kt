@@ -18,11 +18,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.net.URLEncoder
 
 /** Our own server's word for why not, to be shown as it is. [after]: seconds until it may be asked again. */
@@ -36,10 +38,11 @@ data class Usage(@SerialName("ai_own_24h") val used: Int = 0, @SerialName("ai_pe
 class Cloud(private val account: Account, private val site: Site = Site.ours) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun <T> ask(method: String, path: String, body: JsonElement?, of: KSerializer<T>, headers: Map<String, String> = emptyMap()): T {
+    private suspend fun <T> ask(method: String, path: String, body: JsonElement?, of: KSerializer<T>, headers: Map<String, String> = emptyMap()): T = json.decodeFromString(of, answer(method, path, body, headers))
+    private suspend fun answer(method: String, path: String, body: JsonElement?, headers: Map<String, String> = emptyMap()): String {
         suspend fun once(fresh: Boolean) = Net.ask(method, site.web + path, headers + mapOf("authorization" to "Bearer ${account.token(fresh)}", "cache-control" to "no-store"), body?.toString(), 310)
         val a = once(false).let { if (it.status == 401) once(true) else it }
-        if (a.ok) return json.decodeFromString(of, a.text)
+        if (a.ok) return a.text
         val o = runCatching { json.parseToJsonElement(a.text).jsonObject }.getOrNull()
         fun word(name: String) = o?.get(name) as? JsonPrimitive
         val after = word("retryAfter")?.doubleOrNull ?: a.retryAfter
@@ -65,6 +68,11 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
     private val steps = Json(json) { explicitNulls = false; encodeDefaults = true }
     /** One step of the Assistant's, on the model the user chose. */
     suspend fun step(request: AgentRequest, model: String): AgentReply = ask("POST", "/api/agent", steps.encodeToJsonElement(AgentRequest.serializer(), request), AgentReply.serializer(), mapOf("x-pervestiga-model" to model))
+    @Serializable private data class Invited(val username: String = "")
+    suspend fun invite(noteId: String, username: String): String = ask("POST", "/api/share/invite", buildJsonObject { put("noteId", noteId); put("username", username) }, Invited.serializer()).username
+    /** The web forgets the pages it has kept of these links. */
+    suspend fun forgetShared(tokens: List<String>) { answer("POST", "/api/share/refresh", buildJsonObject { putJsonArray("tokens") { tokens.forEach { add(it) } } }) }
+
     suspend fun usage(): Usage = ask("GET", "/api/usage", null, Usage.serializer())
 
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")

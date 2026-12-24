@@ -155,6 +155,7 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
             if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Turn off sync", { close(); desk.unsyncing = note.id }) else MenuRow("Sync this note", { close(); desk.sync(note.id) })
             MenuRow("Rename", { close(); ask(Asked.Rename(note)) })
             if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
+            MenuRow("Share…", { close(); desk.share(note.id) })
             MenuRow("Export…", { exporting = true })
             MenuRow("Delete", { close(); ask(Asked.Delete(note)) }, color = t.fail)
         }

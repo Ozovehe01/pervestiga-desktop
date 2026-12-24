@@ -84,6 +84,7 @@ class SyncTest {
                 put("deleted", JsonArray(gone.filter { it.third > since }.map { (k, id, _) -> buildJsonObject { put("kind", k); put("id", id) } }))
             })
         }
+        if ("share" in path) return shared(method, path, query, if (body.isEmpty()) JsonObject(emptyMap()) else sent().jsonObject)
         val table = path.substringAfterLast('/')
         val rows = tables.getValue(table)
         val where = query.split('&').filter { it.isNotEmpty() }.map { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }.filter { it.first !in setOf("select", "order", "limit") }
@@ -103,6 +104,32 @@ class SyncTest {
             }))
             else -> { found.forEach { rows.remove(it.text("id")); gone += Triple(table.dropLast(1), it.text("id")!!, Instant.parse(tick())) }; ok(JsonArray(found)) }
         }
+    }
+
+    /** What the account and the web do for sharing. */
+    private var share: JsonObject? = null
+    private val invited = LinkedHashSet<String>()
+    private val forgotten = ArrayList<String>()
+    private fun shared(method: String, path: String, query: String, body: JsonObject): Pair<Int, ByteArray> {
+        fun no(status: Int, text: String) = status to text.encodeToByteArray()
+        fun link(token: String, more: Map<String, JsonElement>) = JsonObject(mapOf("token" to JsonPrimitive(token), "show_code" to JsonPrimitive(true), "allow_copy" to JsonPrimitive(true), "indexable" to JsonPrimitive(false), "expires_at" to JsonNull, "views" to JsonPrimitive(0)) + more)
+        when (path.substringAfterLast('/')) {
+            "refresh" -> { body.getValue("tokens").jsonArray.mapTo(forgotten) { it.jsonPrimitive.content }; return no(204, "") }
+            "invite" -> return if (body.text("username") == "grace") { invited += "grace"; no(200, """{"username":"grace"}""") } else no(400, """{"error":"No one has that username","code":"notice"}""")
+            "share_people" -> return no(200, JsonArray(invited.map { buildJsonObject { put("user_id", "id-$it"); put("username", it); put("added_at", "2026-12-24T10:00:00Z"); put("accepted", false) } }).toString())
+            "share_remove" -> { invited -= body.text("person")!!.removePrefix("id-"); return no(200, "null") }
+            "share_reset" -> { share = share?.let { JsonObject(it + ("token" to JsonPrimitive("second"))) } ?: return no(400, """{"code":"P0002","message":"This note isn't shared"}"""); return no(200, "\"second\"") }
+        }
+        if (method == "POST") {
+            // As the database has it: only a note that is there can be shared.
+            if (body.text("note_id") !in tables.getValue("notes")) return no(409, """{"code":"23503","message":"not there"}""")
+            share = link("first", body)
+        }
+        assertTrue(method == "POST" || query == "note_id=eq.${share?.text("note_id") ?: query.substringAfter("eq.")}")
+        if (method == "PATCH") share = share?.let { JsonObject(it + body) }
+        val now = listOfNotNull(share)
+        if (method == "DELETE") share = null
+        return no(200, JsonArray(now).toString())
     }
 
     private fun bench(name: String): Workbench {
@@ -153,6 +180,44 @@ class SyncTest {
         // All of them, once the user says so.
         a.sync.everything(true); a.sync()
         assertEquals(2, tables.getValue("notes").size)
+    }
+
+    @Test fun aSharedNoteIsInTheAccount() = runBlocking {
+        val a = bench("a")
+        a.note("Private", "nobody sees this")
+        val id = a.note("Loss", "text", "print(1)")
+        assertNull(a.shares.of(id))
+        // Looking at whether it is shared sends nothing.
+        assertTrue(tables.getValue("notes").isEmpty())
+        val s = a.shares.start(id)
+        assertEquals(setOf(id), tables.getValue("notes").keys)
+        assertEquals(Sync.State.Synced, a.sync.notes.value[id])
+        assertEquals("people", s.access)
+        assertTrue(a.shares.link(s).endsWith("/s/first"))
+        // Each change is the account's, and the page the web kept is let go.
+        val open = a.shares.showCode(a.shares.access(s, "link"), false)
+        assertEquals("link", open.access); assertFalse(open.showCode)
+        assertEquals("2027-01-01T00:00:00Z", a.shares.ends(open, Instant.parse("2027-01-01T00:00:00Z")).expiresAt)
+        assertNull(a.shares.ends(open, null).expiresAt)
+        assertEquals(List(4) { "first" }, forgotten)
+        assertEquals("grace", a.shares.invite(id, " @grace "))
+        val grace = a.shares.readers(id).single()
+        assertFalse(grace.accepted)
+        assertEquals("No one has that username", runCatching { a.shares.invite(id, "nobody") }.exceptionOrNull()!!.message)
+        a.shares.remove(open, grace)
+        assertTrue(a.shares.readers(id).isEmpty())
+        assertEquals("second", a.shares.renew(open)!!.token)
+        assertEquals(setOf("first", "second"), forgotten.toSet())
+        a.shares.stop(a.shares.of(id)!!)
+        assertNull(a.shares.of(id))
+        assertEquals("This note isn't shared.", runCatching { a.shares.renew(open) }.exceptionOrNull()!!.message)
+        assertEquals("This note is no longer shared.", runCatching { a.shares.access(open, "link") }.exceptionOrNull()!!.message)
+        // Without a connection nothing is shared, and it says why.
+        val other = a.note("Second", "text")
+        down = true
+        assertTrue(runCatching { a.shares.start(other) }.isFailure)
+        down = false
+        assertNull(share)
     }
 
     @Test fun aNoteIsTheSameOnBoth() = runBlocking {

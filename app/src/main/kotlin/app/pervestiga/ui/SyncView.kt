@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,8 +75,9 @@ private fun UnsyncDialog(desk: Desk, id: String, onClose: () -> Unit) {
         title = { Text("Turn off sync for this note?", style = Type.xl, color = t.fg) },
         text = {
             Column(Modifier.width(400.dp)) {
-                Text("The note stays on this computer. Changes no longer go to your other devices.", style = Type.sm, color = t.muted)
+                Text("The note stays on this computer. Changes no longer go to your other devices, or to anyone you share it with.", style = Type.sm, color = t.muted)
                 Tick("Delete the copy in your account", delete, Modifier.padding(top = 14.dp)) { delete = it }
+                Text("Ends its shared link too.", Modifier.padding(start = 24.dp, top = 3.dp), style = Type.xs, color = t.muted)
             }
         },
         confirmButton = { TextBtn("Turn off", { desk.unsync(id, delete); onClose() }, strong = true) },
@@ -135,8 +137,8 @@ private fun SyncList(desk: Desk, onClose: () -> Unit) {
 
 /** A choice that is on or off. */
 @Composable
-fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) = Row(
-    modifier.toggleable(on, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = onChange),
+fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+    modifier.alpha(if (enabled) 1f else 0.4f).toggleable(on, enabled = enabled, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = onChange),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Box(Modifier.size(16.dp).background(if (on) t.fg else t.bg, CutSm).border(1.dp, if (on) t.fg else t.faint, CutSm), contentAlignment = Alignment.Center) { if (on) BjIcon(Icons.Check, tint = t.bg, size = 12.dp) }

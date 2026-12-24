@@ -132,6 +132,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     /** The note as a file where the user wants it: asked for with the system's own window. */
     fun export(noteId: String, format: app.pervestiga.core.ExportFormat) = tried {
         page?.takeIf { it.id == noteId }?.write()
+        delay(60) // the menu it was chosen in goes first: nothing is drawn while the system asks
         val window = java.awt.Frame.getFrames().firstOrNull { it.isShowing }
         val ask = java.awt.FileDialog(window, "Export note", java.awt.FileDialog.SAVE).apply { file = library.exportName(noteId, format); isVisible = true }
         val file = app.pervestiga.desktop.exportFile(java.io.File(ask.directory ?: return@tried, ask.file ?: return@tried), format)
@@ -235,7 +236,16 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun syncAll() = withAccount(SYNC) { syncList = true }
     fun unsync(noteId: String, delete: Boolean) = tried { bench.sync.off(noteId, delete) }
 
-    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account." }
+    /** The note whose sharing is open, and whether it is to sync first. */
+    var sharing by mutableStateOf<String?>(null)
+    var syncsForSharing by mutableStateOf(false)
+    fun share(noteId: String) = withAccount(SHARE) {
+        page?.takeIf { it.id == noteId }?.write()
+        syncsForSharing = noteId !in bench.sync.notes.value
+        sharing = noteId
+    }
+
+    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account."; const val SHARE = "Sign in to share a note." }
 
     /** The window closes. */
     suspend fun end() {

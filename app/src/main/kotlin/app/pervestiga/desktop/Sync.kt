@@ -147,6 +147,13 @@ class Sync(
         for (id in ids) if (kept[id]?.gone != false) { keep(id, Kept(who.id)); again += id; now(id, State.Syncing) }
         wake()
     }
+    /** Has a note in the account as it is now; it syncs from then on. Fails when it can't. */
+    suspend fun send(id: String) {
+        if (account.who.value == null) throw NotSignedIn()
+        on(listOf(id))
+        look()
+        (states.value[id] as? State.Waiting)?.let { throw FriendlyException("${it.why.trimEnd('.')}.") }
+    }
     fun everything(yes: Boolean) { remember(read.copy(all = yes)); wake() }
 
     /** Stops syncing a note. The one here stays; the one in the account goes to Recently deleted when the user asked for that. */

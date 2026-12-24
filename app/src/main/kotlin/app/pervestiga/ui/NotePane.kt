@@ -190,6 +190,7 @@ private fun Head(desk: Desk, page: Page, outcome: String?) {
         )
       } }
       SyncLine(desk, page.id)
+      TextBtn("Share", { desk.share(page.id) }, style = Type.xs)
     }
     var had by remember(page) { mutableStateOf(false) }
     BasicTextField(

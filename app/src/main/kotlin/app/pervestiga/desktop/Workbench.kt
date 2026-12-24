@@ -25,6 +25,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         else if (busy(id) || shells.all.value[id].orEmpty().any { it.used }) false
         else away(listOf(id)) { library.place(id, project) }
     }
+    val shares = Shares(account, cloud, sync, site)
     val assistants = Assistants(this)
     val settings = SettingsFile(File(computer.own, "settings.json"))
 

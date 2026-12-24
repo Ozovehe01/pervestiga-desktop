@@ -274,11 +274,11 @@ private fun Composer(desk: Desk, a: Assistant, value: String, onChange: (String)
 
 /** What is chosen now, and the others when it is pressed. */
 @Composable
-private fun Choice(text: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+fun Choice(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, style: androidx.compose.ui.text.TextStyle = Type.xs, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(Modifier.height(32.dp).plainClick { open = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(text, Modifier.weight(1f, fill = false), style = Type.xs, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.height(32.dp).plainClick(enabled) { open = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(text, Modifier.weight(1f, fill = false), style = style, color = if (enabled) t.muted else t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BjIcon(Icons.Chevron, tint = t.faint, size = 11.dp, modifier = Modifier.rotate(if (open) -90f else 90f))
         }
         Menu(open, { open = false }) { content { open = false } }
