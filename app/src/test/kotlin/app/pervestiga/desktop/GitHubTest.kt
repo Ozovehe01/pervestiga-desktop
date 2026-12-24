@@ -110,6 +110,8 @@ class GitHubTest {
         assertEquals(1, File(folder, ".git/info/exclude").readLines().count { it == ".venv/" })
         // The key is in nothing that git keeps.
         assertFalse(File(folder, ".git/config").readText().contains("good"))
+        // Nothing holds on to the folder: the note can be renamed (Windows refuses it otherwise).
+        java.nio.file.Files.move(folder.toPath(), File(tmp.root, "My notes/Another name").toPath())
         runBlocking { again.disconnect() }
         assertNull(again.login.value); assertNull(gitHub().login.value)
     }
@@ -152,6 +154,22 @@ class GitHubTest {
         g.saves()
         assertEquals(setOf("note.md", "cells/1.py"), there(branch = "work").keys)
         Git.open(folder).use { assertEquals("https://example.com/me/other.git", it.repository.config.getString("remote", "origin", "url")) }
+    }
+
+    /** A git that has a sign-in, and writes down what it is asked. */
+    @Test fun theSignInOfGitIsUsedAndOnlyABadOneIsForgotten() {
+        org.junit.Assume.assumeTrue(File("/bin/sh").canExecute())
+        val asks = File(tmp.root, "asks")
+        fun with(password: String, api: String = "http://127.0.0.1:${server.address.port}"): GitHub {
+            asks.delete()
+            val bin = tmp.newFolder()
+            File(bin, "git").apply { writeText("#!/bin/sh\necho \"$2\" >> '$asks'\ncat > /dev/null\n[ \"$2\" = fill ] && printf 'protocol=https\\nhost=github.com\\nusername=ada\\npassword=$password\\n'\nexit 0\n"); setExecutable(true) }
+            return GitHub(File(bin, "key"), object : Computer by computer { override val path get() = bin.path + File.pathSeparator + System.getenv("PATH") }, api, "x")
+        }
+        with("good").let { assertTrue(it.signsIn); runBlocking { it.signIn() }; assertEquals("ada", it.login.value); assertEquals(listOf("fill", "approve"), asks.readLines()) }
+        with("old").let { assertTrue(failing { runBlocking { it.signIn() } }.startsWith("The GitHub sign-in git had has ended.")); assertEquals(listOf("fill", "reject"), asks.readLines()) }
+        // GitHub can't be asked: that says nothing about the sign-in, which stays.
+        with("good", "http://127.0.0.1:1").let { assertTrue(runCatching { runBlocking { it.signIn() } }.isFailure); assertNull(it.login.value); assertEquals(listOf("fill"), asks.readLines()) }
     }
 
     @Test fun whyNotIsSaid() {
