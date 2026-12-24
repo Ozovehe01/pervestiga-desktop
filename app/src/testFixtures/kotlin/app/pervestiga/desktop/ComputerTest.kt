@@ -26,6 +26,8 @@ abstract class ComputerTest(private val computer: Computer) {
         override val notes = File(dir, "My notes") // a space, as in many people's folders
     })
     private lateinit var note: String
+    /** What the tests themselves run in has its own (a console, on Windows). */
+    private val there = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
 
     @Before fun open() = runBlocking { bench.library.open(); note = bench.library.create("Année 1") }
     @After fun close() {
@@ -37,7 +39,7 @@ abstract class ComputerTest(private val computer: Computer) {
 
     /** What the app has started, and is running still; waits a little for it to end. */
     private fun left(seconds: Int = 10): List<String> {
-        fun now() = ProcessHandle.current().descendants().filter { it.isAlive }.map { "${it.pid()} of ${it.parent().map { p -> p.pid() }.orElse(0)}: ${it.info().command().orElse("?")} ${it.info().commandLine().orElse("")}" }.toList()
+        fun now() = ProcessHandle.current().descendants().filter { it.isAlive && it.pid() !in there }.map { "${it.pid()}, since ${it.info().startInstant().orElse(null)}, of ${it.parent().map { p -> p.pid() }.orElse(0)}: ${it.info().command().orElse("?")} ${it.info().commandLine().orElse("")}" }.toList()
         repeat(seconds * 10) { if (now().isEmpty()) return emptyList(); Thread.sleep(100) }
         return now()
     }
