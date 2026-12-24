@@ -32,6 +32,9 @@ interface Computer {
     /** Shows a file or a folder in the system's own file manager. */
     fun reveal(file: File)
 
+    /** Gives the frame the system draws around a window the window's own colours, as 0xRRGGBB. */
+    fun frame(window: java.awt.Window, ground: Int, ink: Int, dark: Boolean) {}
+
     /** What the system calls the place deleted files go to. */
     val bin: String get() = "Trash"
 

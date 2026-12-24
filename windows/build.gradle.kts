@@ -36,7 +36,9 @@ compose.desktop.application {
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)
         windows {
             iconFile = file("pervestiga.ico")
+            // Where Windows keeps programs that one person installed, apart from what the app keeps for itself.
             perUserInstall = true
+            installationPath = "Programs\\Pervestiga"
             menu = true
             shortcut = true
             // The same for every version, so that a new one takes the place of the old.

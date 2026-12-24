@@ -3,6 +3,7 @@ package app.pervestiga.desktop
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
 import java.io.File
 
 fun main(args: Array<String>) = pervestiga(Windows, args)
@@ -29,6 +30,22 @@ object Windows : Computer {
 
     @Suppress("FunctionName")
     private interface Kernel : Library { fun SetConsoleCtrlHandler(handler: Pointer?, add: Boolean): Boolean }
+
+    /** Windows 11 takes the colours; Windows 10 only whether they are dark. */
+    override fun frame(window: java.awt.Window, ground: Int, ink: Int, dark: Boolean) {
+        runCatching {
+            val dwm = Native.load("dwmapi", Dwm::class.java)
+            val at = Native.getComponentPointer(window)
+            fun set(what: Int, to: Int) = dwm.DwmSetWindowAttribute(at, what, IntByReference(to), 4)
+            fun bgr(c: Int) = (c and 0xff shl 16) or (c and 0xff00) or (c shr 16 and 0xff)
+            set(20, if (dark) 1 else 0) // DWMWA_USE_IMMERSIVE_DARK_MODE
+            set(35, bgr(ground)) // DWMWA_CAPTION_COLOR
+            set(36, bgr(ink)) // DWMWA_TEXT_COLOR
+        }
+    }
+
+    @Suppress("FunctionName")
+    private interface Dwm : Library { fun DwmSetWindowAttribute(window: Pointer, what: Int, to: IntByReference, size: Int): Int }
 
     override fun reveal(file: File) {
         ProcessBuilder(if (file.isDirectory) listOf("explorer.exe", file.path) else listOf("explorer.exe", "/select,", file.path)).start()

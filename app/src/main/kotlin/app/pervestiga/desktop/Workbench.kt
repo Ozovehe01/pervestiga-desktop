@@ -57,7 +57,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     /** What stands in the way of moving, renaming or deleting these notes' folders; null: nothing. */
     private fun held(notes: Collection<String>): String? =
         if (notes.none(::busy)) null else if (notes.size == 1) "Something is still running in this note. Stop it first." else "Something is still running in one of these notes. Stop it first."
-    private val stuck = "The folder is in use by another program. Close it there and try again."
+    private val stuck = "The folder couldn’t be moved. Close any other program that uses it, and try again."
 
     // Each says what went wrong; null: done.
     suspend fun move(noteId: String, project: String?): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.place(noteId, project) }) null else stuck

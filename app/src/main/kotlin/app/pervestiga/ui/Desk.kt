@@ -9,7 +9,9 @@ import app.pervestiga.desktop.Page
 import app.pervestiga.desktop.Settings
 import app.pervestiga.desktop.Shell
 import app.pervestiga.desktop.Workbench
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,6 +33,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var page by mutableStateOf<Page?>(null); private set
     /** What went wrong last, until it is read. */
     var problem by mutableStateOf<String?>(null)
+    /** What was done, where that can't be seen by itself. */
+    var told by mutableStateOf<String?>(null)
     /** A new note's title is there to be written at once. */
     var fresh by mutableStateOf<String?>(null)
     /** The user closed this note's last terminal: none is opened by itself. */
@@ -47,6 +51,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun open(id: String) {
         if (page?.id == id || id !in library.data.value.notes) return
         leave()
+        told = null
         page = Page(id, library)
         set { it.copy(note = id) }
     }
@@ -76,8 +81,11 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     }
 
     private fun tried(what: suspend () -> Unit) = ui.launch {
-        try { what() } catch (e: java.io.IOException) { problem = e.message ?: "The folder couldn’t be made." }
+        try { what() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message ?: "That couldn’t be done." }
     }
+
+    /** Shows it in the system's file manager. */
+    fun reveal(file: java.io.File) { bench.scope.launch(Dispatchers.IO) { try { bench.computer.reveal(file) } catch (_: Exception) { ui.launch { problem = "The folder is ${file.path}" } } } }
 
     fun newNote(project: String? = null) = tried {
         page?.write()
@@ -103,6 +111,13 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         val open = page?.takeIf { p -> library.data.value.notes[p.id]?.projectId == id }?.also { it.write(); page = null }?.id
         problem = bench.deleteProject(id)
         if (open != null) (if (problem == null) library.data.value.index().firstOrNull()?.id else open)?.let(::open)
+    }
+
+    /** Files the user dropped on the note: copies of them are its data. */
+    fun bring(files: List<java.io.File>) = tried {
+        val id = page?.id ?: return@tried
+        val names = library.bring(id, files)
+        told = if (names.size == 1) "${names[0]} is in this note’s data folder. In a cell, it is “data/${names[0]}”." else "${names.joinToString(", ")} are in this note’s data folder."
     }
 
     fun run(cellId: String) { val p = page ?: return; p.write(); bench.cells.run(p.id, cellId) }

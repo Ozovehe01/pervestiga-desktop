@@ -247,6 +247,18 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
         }
     }
 
+    /** Copies files into the note's data. The names they have there. */
+    suspend fun bring(noteId: String, files: List<File>): List<String> = locks.getOrPut(noteId) { Mutex() }.withLock {
+        withContext(Dispatchers.IO) {
+            val data = File(folder(noteId), "data").apply { mkdirs() }
+            files.map { from ->
+                val to = generateSequence(1) { it + 1 }.map { File(data, if (it == 1) from.name else "${from.nameWithoutExtension} $it" + from.extension.let { e -> if (e.isEmpty()) "" else ".$e" }) }.first { !it.exists() }
+                from.copyRecursively(to)
+                to.name
+            }
+        }
+    }
+
     /** Puts a note's cells in this order. */
     fun arrange(cells: List<String>) = state.update { d -> d.copy(cells = d.cells + cells.mapIndexedNotNull { i, id -> d.cells[id]?.let { id to it.copy(position = i) } }) }
 

@@ -125,4 +125,16 @@ class LibraryTest {
         assertEquals(listOf(a), lib.data.value.notes.keys.toList())
         assertTrue(File(root, "Steel/Tempering/note.md").isFile)
     }
+
+    @Test fun filesBroughtToANoteAreItsData() = runBlocking {
+        val lib = library()
+        val a = lib.create("Annealing")
+        val from = File(tmp.root, "sales.csv").apply { writeText("a,b") }
+        val folder = File(tmp.root, "raw").apply { mkdirs(); File(this, "x.txt").writeText("x") }
+        assertEquals(listOf("sales.csv", "raw"), lib.bring(a, listOf(from, folder)))
+        assertEquals(listOf("sales 2.csv"), lib.bring(a, listOf(from))) // what is there already is never written over
+        assertEquals(listOf("raw", "sales 2.csv", "sales.csv"), File(lib.folder(a), "data").list()!!.sorted())
+        assertEquals("x", File(lib.folder(a), "data/raw/x.txt").readText())
+        assertTrue(from.exists())
+    }
 }

@@ -106,7 +106,7 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                             p.name, false, { desk.set { it.copy(folded = if (folded) it.folded - p.id else it.folded + p.id) } }, folded = folded,
                             menu = { close ->
                                 MenuRow("New note here", { close(); desk.newNote(p.id) })
-                                MenuRow("Show folder", { close(); desk.bench.computer.reveal(java.io.File(desk.library.root, p.id)) })
+                                MenuRow("Show folder", { close(); desk.reveal(java.io.File(desk.library.root, p.id)) })
                                 MenuRow("Rename", { close(); asked = Asked.RenameProject(p) })
                                 MenuRow("Delete", { close(); asked = Asked.DeleteProject(p, inside.size) }, color = t.fail)
                             },
@@ -140,7 +140,7 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
             if (note.projectId != null) MenuRow("No project", { close(); desk.move(note.id, null) })
             projects.filter { it.id != note.projectId }.forEach { p -> MenuRow(p.name, { close(); desk.move(note.id, p.id) }) }
         } else {
-            MenuRow("Show folder", { close(); desk.bench.computer.reveal(desk.library.folder(note.id)) })
+            MenuRow("Show folder", { close(); desk.reveal(desk.library.folder(note.id)) })
             MenuRow(if (note.pinnedAt != null) "Unpin" else "Pin to top", { close(); desk.library.pin(note.id, note.pinnedAt == null) })
             MenuRow("Rename", { close(); ask(Asked.Rename(note)) })
             if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
@@ -188,7 +188,7 @@ private fun SettingsMenu(desk: Desk) {
             Text("Theme", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint)
             ThemeChoice.entries.forEach { c -> MenuRow(c.label, { open = false; desk.set { it.copy(theme = c.name) } }, chosen = ThemePref.current.value == c) }
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
-            MenuRow("Show the notes’ folder", { open = false; desk.bench.computer.reveal(desk.library.root) })
+            MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })
         }
         if (keys) Keys { keys = false }

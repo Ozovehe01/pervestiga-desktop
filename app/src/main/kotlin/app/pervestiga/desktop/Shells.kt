@@ -77,7 +77,7 @@ class Shell internal constructor(private val computer: Computer, private val env
                 .setInitialColumns(at.columns).setInitialRows(at.lines).setUseWinConPty(true).start()
             process = p
             if (size != at) resize(size)
-            if (closed) p.destroy()
+            if (closed) end(p)
             Thread { runCatching { while (true) {
                 val b = keys.take()
                 if (b.isEmpty()) break
@@ -137,15 +137,23 @@ class Shell internal constructor(private val computer: Computer, private val env
 
     /** The program running in it, by its own name; null when the shell waits for a command. */
     val running: String? get() = process?.let { p ->
-        runCatching { ProcessHandle.of(p.pid()).flatMap { h -> h.children().filter { it.isAlive }.max(compareBy { it.info().startInstant().orElse(null) }) }.map { it.info().command().map { c -> File(c).name.removeSuffix(".exe") }.orElse("") }.orElse(null) }.getOrNull()
+        runCatching { ProcessHandle.of(p.pid()).flatMap { h -> h.children().filter { it.isAlive }.max(compareBy { it.info().startInstant().orElse(null) }) }.map { it.info().command().map { c -> File(c).name.let { n -> if (n.endsWith(".exe", ignoreCase = true)) n.dropLast(4).lowercase() else n } }.orElse("") }.orElse(null) }.getOrNull()
     }
 
     /** Closes it, with what runs in it. */
     fun close() {
         closed = true
-        val p = process ?: return
-        runCatching { ProcessHandle.of(p.pid()).ifPresent { h -> h.descendants().forEach { it.destroy() } } }
+        process?.let(::end)
+    }
+
+    /** A shell that is just starting may not hear that it is to end: one that is still there a moment later is ended. */
+    private fun end(p: PtyProcess) {
+        val all = runCatching { ProcessHandle.of(p.pid()).map { h -> h.descendants().toList() + h }.orElse(emptyList()) }.getOrDefault(emptyList())
+        all.dropLast(1).forEach { runCatching { it.destroy() } }
         runCatching { p.destroy() }
+        val by = System.nanoTime() + 700_000_000
+        while (all.any { it.isAlive } && System.nanoTime() < by) Thread.sleep(10)
+        all.forEach { if (it.isAlive) runCatching { it.destroyForcibly() } }
     }
 
     private companion object { const val ENTER = '\r'.code.toByte() }
@@ -165,10 +173,11 @@ class Shells(private val computer: Computer, private val library: Library, priva
     }
 
     fun close(noteId: String, shell: Shell) {
-        shell.close()
+        scope.launch(Dispatchers.IO) { shell.close() }
         open.update { m -> (m[noteId].orEmpty() - shell).let { if (it.isEmpty()) m - noteId else m + (noteId to it) } }
     }
 
     fun closeAll(noteId: String) = open.value[noteId].orEmpty().forEach { close(noteId, it) }
-    fun closeAll() { open.value.values.flatten().forEach { it.close() } }
+    /** For good: they have ended when this is done. */
+    fun closeAll() { open.value.values.flatten().also { open.value = emptyMap() }.map { s -> Thread { s.close() }.apply { start() } }.forEach { it.join() } }
 }

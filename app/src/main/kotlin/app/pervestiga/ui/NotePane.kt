@@ -173,7 +173,7 @@ private fun Head(desk: Desk, page: Page, outcome: String?) {
     if (field.text != page.title) field = TextFieldValue(page.title, TextRange(page.title.length))
     Named(folder.path) {
         Text(
-            folder.relativeToOrSelf(desk.library.root.parentFile).path, Modifier.padding(top = 22.dp).plainClick { desk.bench.computer.reveal(folder) }.semantics { contentDescription = "Show folder ${folder.path}" },
+            folder.relativeToOrSelf(desk.library.root.parentFile).path, Modifier.padding(top = 22.dp).plainClick { desk.reveal(folder) }.semantics { contentDescription = "Show folder ${folder.path}" },
             style = headerMono, color = t.faint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
     }

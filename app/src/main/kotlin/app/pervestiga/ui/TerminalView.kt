@@ -168,7 +168,7 @@ fun TerminalView(
 ) {
     val tokens = t
     val measurer = rememberTextMeasurer(cacheSize = 2_048)
-    BoxWithConstraints(modifier.background(tokens.shell).padding(start = 12.dp, top = 8.dp, bottom = 4.dp).clipToBounds()) {
+    BoxWithConstraints(modifier.takesFiles { files -> shell.paste(files.joinToString(" ") { if (' ' in it.path) "\"${it.path}\"" else it.path }); focus.requestFocus() }.background(tokens.shell).padding(start = 12.dp, top = 8.dp, bottom = 4.dp).clipToBounds()) {
         val one = remember(measurer, density()) { measurer.measure("M".repeat(20), GRID).size }
         val w = one.width / 20f
         val h = one.height.toFloat()

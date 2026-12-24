@@ -21,9 +21,10 @@ import java.util.UUID
 /** What has to work on every system, tried on the real one: its own shell, its own Python, its own files. */
 abstract class ComputerTest(private val computer: Computer) {
     private val dir = java.nio.file.Files.createTempDirectory("pervestiga").toFile().canonicalFile
+    private val computerNotes = File(dir, "My notes") // a space, as in many people's folders
     private val bench = Workbench(object : Computer by computer {
         override val own = File(dir, "own")
-        override val notes = File(dir, "My notes") // a space, as in many people's folders
+        override val notes = computerNotes
     })
     private lateinit var note: String
     /** What the tests themselves run in has its own (a console, on Windows). */
@@ -139,5 +140,38 @@ abstract class ComputerTest(private val computer: Computer) {
         assertEquals("1.0 MB\n", run("import humanize\nprint(humanize.naturalsize(1e6))").stdout)
         val pip = run("!pip --version")
         assertTrue(pip.said(), File(bench.library.folder(note), ".venv").path in pip.stdout)
+    }
+
+    @Test fun aNoteInUseIsLeftWhereItIsUntilItIsFree() = runBlocking {
+        val lib = bench.library
+        val before = lib.folder(note)
+        val shell = bench.shells.new(note)
+        assertFalse(shell.used) // only looked at so far: that keeps nothing in its place
+        lib.rename(note, "Second name")
+        bench.settle(note)
+        assertEquals(File(computerNotes, "Second name"), lib.folder(note))
+        assertFalse(before.exists())
+
+        val used = bench.shells.new(note)
+        used.type("python -c \"print('name', '?'); input()\"\r")
+        used.until("a question") { "name ?" in it }
+        assertTrue(used.busy)
+        assertTrue(used.running, "python" in used.running.orEmpty())
+        lib.rename(note, "Third name")
+        bench.settle(note)
+        assertEquals("Second name", lib.folder(note).name)
+        assertEquals("Something is still running in this note. Stop it first.", bench.move(note, null))
+        used.type("\r")
+        repeat(100) { if (used.busy) delay(100) }
+        assertNull(used.running)
+        bench.close(note, used)
+        assertEquals("Third name", lib.folder(note).name)
+
+        // Deleted, it can be taken back from where the system keeps such things.
+        if (java.awt.GraphicsEnvironment.isHeadless() || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH)) return@runBlocking
+        val folder = lib.folder(note)
+        assertNull(bench.delete(note))
+        assertFalse(folder.exists())
+        assertFalse(note in lib.data.value.notes)
     }
 }

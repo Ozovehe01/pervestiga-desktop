@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -62,7 +63,10 @@ class MainWindow(private val desk: Desk) {
     }
 
     @Composable
-    fun Content() = PervestigaTheme {
+    fun Content(window: java.awt.Window) = PervestigaTheme {
+        val (ground, ink) = t.shell to t.fg
+        val dark = isDark()
+        LaunchedEffect(ground, ink) { desk.bench.computer.frame(window, ground.toArgb() and 0xffffff, ink.toArgb() and 0xffffff, dark) }
         CompositionLocalProvider(LocalTap provides 32.dp) {
             BoxWithConstraints(Modifier.fillMaxSize().background(t.bg)) {
                 val room = maxWidth.value
@@ -72,8 +76,9 @@ class MainWindow(private val desk: Desk) {
                     Splitter(true, { by -> desk.set { it.copy(sidebar = (side + by).coerceIn(190f, maxOf(190f, room * 0.4f))) } }, {})
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
+                        desk.told?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.told = null }, error = false) }
                         val page = desk.page
-                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Panes(page.id) { NotePane(desk, page, it) } }
+                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Panes(page.id) { NotePane(desk, page, it.takesFiles(desk::bring)) } }
                     }
                 }
             }
