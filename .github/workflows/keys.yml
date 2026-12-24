@@ -1,0 +1,38 @@
+# For now: whether a Ctrl that gets lost is the app's doing or that of what presses the keys. Goes again once it is known.
+name: Keys
+on: { push: { paths: [.github/workflows/keys.yml] } }
+permissions: { contents: read, actions: read }
+jobs:
+  keys:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          gh run download 51687678018 -n pervestiga-windows -D got
+          windows/install.ps1 (Get-ChildItem got -Recurse -Filter *.exe | Select-Object -First 1).FullName
+      - shell: pwsh
+        run: |
+          $all = Get-Content windows/look.ps1 -Raw
+          $To = "$env:RUNNER_TEMP\pictures"; $App = "$env:LOCALAPPDATA\PervestigaApp\Pervestiga.exe"
+          # Its tools, without what it does with them.
+          $tools = $all.Substring($all.IndexOf('$ErrorActionPreference'), $all.IndexOf('$bad = 0') - $all.IndexOf('$ErrorActionPreference'))
+          . ([scriptblock]::Create($tools))
+          $p = Open-App
+          foreach ($round in 1..3) { foreach ($way in "hand", "SendKeys") {
+              $n = "$way $round"
+              Hold 0x11 0x4E 1500
+              Press $n; Press "{ENTER}"; Press "Text."
+              Hold 0x12 0x0D 1200
+              Set-Clipboard -Value "a`n"; Start-Sleep -Milliseconds 300
+              foreach ($i in 1..40) { if ($way -eq "hand") { Hold 0x11 0x56 100 } else { Press "^v" 100 } }
+              Start-Sleep 3
+              $t = (Get-Content "$notes\$n\cells\cell-1.py" -Raw) -replace "`r", ""
+              Write-Host "$n : $(([regex]::Matches($t, 'a')).Count) pasted, $(([regex]::Matches($t, 'v')).Count) came as a plain v"
+              Picture $n
+          } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures" }
