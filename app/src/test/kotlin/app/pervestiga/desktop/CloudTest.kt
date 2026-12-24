@@ -132,6 +132,6 @@ class CloudTest {
         until { again.last(cell) != null }
         assertEquals("3 epochs\n", again.last(cell)!!.stdout)
         assertEquals(1, asked.count { it.startsWith("POST /api/runs ") })
-        assertFalse("r1" in File(computer.own, "cloud.json").readText())
+        until { "r1" !in File(computer.own, "cloud.json").readText() } // crossed off once its results are in the note
     }
 }
