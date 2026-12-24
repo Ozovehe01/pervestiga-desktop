@@ -27,7 +27,6 @@ object Linux : Computer {
     /** An app opened from the desktop's menu may not have what the user's shell adds. */
     override val path by lazy { user.path() ?: super.path }
     override fun shell(environment: File?, work: File) = user.start(environment, work, login = false)
-    override val command = listOf("/bin/bash", "-c")
 
     /** Every desktop opens a folder; not every one can point at a file in it. */
     override fun reveal(file: File) {

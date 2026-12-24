@@ -12,6 +12,7 @@ kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":app"))
     implementation(compose.desktop.windows_x64)
+    implementation(desktop.jna)
     testImplementation(testFixtures(project(":app")))
 }
 

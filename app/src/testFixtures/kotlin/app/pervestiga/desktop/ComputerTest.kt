@@ -28,7 +28,19 @@ abstract class ComputerTest(private val computer: Computer) {
     private lateinit var note: String
 
     @Before fun open() = runBlocking { bench.library.open(); note = bench.library.create("Année 1") }
-    @After fun close() { bench.shells.closeAll(); dir.deleteRecursively() }
+    @After fun close() {
+        bench.shells.closeAll()
+        dir.deleteRecursively()
+        // What a note's cells and terminals ran ends with them.
+        assertEquals(emptyList<String>(), left())
+    }
+
+    /** What the app has started, and is running still; waits a little for it to end. */
+    private fun left(seconds: Int = 10): List<String> {
+        fun now() = ProcessHandle.current().descendants().filter { it.isAlive }.map { "${it.pid()} of ${it.parent().map { p -> p.pid() }.orElse(0)}: ${it.info().command().orElse("?")} ${it.info().commandLine().orElse("")}" }.toList()
+        repeat(seconds * 10) { if (now().isEmpty()) return emptyList(); Thread.sleep(100) }
+        return now()
+    }
 
     private fun run(code: String): LastRun = runBlocking {
         val lib = bench.library
@@ -39,7 +51,7 @@ abstract class ComputerTest(private val computer: Computer) {
     }
     private fun LastRun.said() = "$outcome\n$stdout\n$stderr\n${errorLine.orEmpty()}"
 
-    private fun Shell.text() = synchronized(screen) { screen.text() }
+    private fun Shell.text() = synchronized(screen) { screen.text() } + problem.value.orEmpty()
     private fun Shell.until(what: String, seconds: Int = 120, sees: (String) -> Boolean) = runBlocking {
         repeat(seconds * 10) { if (sees(text())) return@runBlocking; delay(100) }
         throw AssertionError("The terminal never showed $what:\n${text()}")
@@ -81,14 +93,12 @@ abstract class ComputerTest(private val computer: Computer) {
         val job = bench.cells.run(note, "c")
         repeat(1200) { if (bench.cells.going.value["c"]?.printed.orEmpty().isEmpty()) delay(100) }
         delay(1_000)
-        fun theirs() = ProcessHandle.current().descendants().filter { it.isAlive }.count()
-        assertTrue("${bench.cells.going.value}", theirs() > 0)
+        assertTrue("${bench.cells.going.value}", left(0).isNotEmpty())
         bench.cells.stop("c")
         job.join()
         assertEquals(RunOutcome.Stopped, lib.data.value.cells.getValue("c").lastRun!!.outcome)
         assertEquals("on\n", lib.data.value.cells.getValue("c").lastRun!!.stdout)
-        repeat(50) { if (theirs() > 0) delay(100) }
-        assertEquals(0L, theirs())
+        assertEquals(emptyList<String>(), left())
         assertNull(bench.cells.going.value["c"])
     }
 

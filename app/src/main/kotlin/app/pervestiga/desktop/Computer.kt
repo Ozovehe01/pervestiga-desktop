@@ -29,9 +29,6 @@ interface Computer {
     /** The user's own shell. [environment] is the note's Python environment, to be in use when it is ready to type in; [work]: a folder for what the shell reads as it starts. */
     fun shell(environment: File?, work: File): ShellStart
 
-    /** What runs one command line in a cell (!pip list), before the line itself. */
-    val command: List<String>
-
     /** Shows a file or a folder in the system's own file manager. */
     fun reveal(file: File)
 }

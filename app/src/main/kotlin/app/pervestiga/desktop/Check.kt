@@ -27,7 +27,7 @@ internal fun check(computer: Computer, to: File): Int {
             shell.type("echo one-\"two\"\r")
             fun screen() = synchronized(shell.screen) { shell.screen.text() }
             repeat(300) { if ("one-two" !in screen()) delay(100) }
-            said.appendLine("Terminal:\n${screen()}")
+            said.appendLine("Terminal: ${shell.problem.value.orEmpty()}\n${screen()}")
             bench.shells.closeAll()
             run.outcome == RunOutcome.Ok && "one-two" in screen()
         }

@@ -30,6 +30,13 @@ class Shell internal constructor(private val computer: Computer, private val env
     val ended: StateFlow<Boolean> get() = over
     private val over = MutableStateFlow(false)
 
+    /** What is done before the shell can start (the note's Python, the first time). Said beside the screen, which is the shell's alone. */
+    val getting: StateFlow<String?> get() = doing
+    private val doing = MutableStateFlow<String?>(null)
+    /** What went wrong, in words. */
+    val problem: StateFlow<String?> get() = wrong
+    private val wrong = MutableStateFlow<String?>(null)
+
     @Volatile private var size = size
     @Volatile private var process: PtyProcess? = null
     @Volatile private var closed = false
@@ -39,12 +46,13 @@ class Shell internal constructor(private val computer: Computer, private val env
 
     internal fun start() = scope.launch(Dispatchers.IO) {
         val environment = try {
-            environments.make(folder) { show("$it…\r\n") }
+            environments.make(folder) { doing.value = it }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // A terminal without the note's Python is still a terminal.
-            show("${e.message}\r\n")
+            wrong.value = e.message
             null
         }
+        doing.value = null
         if (closed) return@launch end()
         try {
             val start = computer.shell(environment, work)
@@ -67,7 +75,7 @@ class Shell internal constructor(private val computer: Computer, private val env
                 show(String(part, 0, n))
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            show("The terminal couldn’t be opened: ${e.message}\r\n")
+            wrong.value = "The terminal couldn’t be opened: ${e.message}"
         } finally { end() }
     }
 
