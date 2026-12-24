@@ -14,6 +14,7 @@ object Windows : Computer {
     override val python = "Scripts\\python.exe"
     override fun program(name: String) = "$name.exe"
     override val bin = "Recycle Bin"
+    override val release = Release("https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows", "Pervestiga-Setup.exe")
 
     /** PowerShell: the new one where it is installed, else the one Windows has. It takes PATH as it is given, so nothing has to be run first. */
     override fun shell(environment: File?, work: File): ShellStart {

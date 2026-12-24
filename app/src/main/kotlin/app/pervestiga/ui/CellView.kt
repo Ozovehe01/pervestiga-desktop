@@ -89,7 +89,7 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
                         MenuRow("Find and replace", { menu = false; finding = !finding }, "Ctrl F")
                         MenuRow("Copy code", { menu = false; clipboard.setText(AnnotatedString(c.code.text)) })
                         MenuRow("Add cell above", { menu = false; onGo(page.add(index - 1)) })
-                        MenuRow("Add cell below", { menu = false; onGo(page.add(index)) }, "Alt Enter")
+                        MenuRow("Add cell below", { menu = false; onGo(page.add(index)) })
                         MenuRow("Move up", { menu = false; page.move(cell.id, -1) }, enabled = index > 0)
                         MenuRow("Move down", { menu = false; page.move(cell.id, 1) }, enabled = index < count - 1)
                         MenuRow("Remove cell", { menu = false; if (c.code.text.isBlank()) page.remove(cell.id) else removing = true }, color = t.fail)

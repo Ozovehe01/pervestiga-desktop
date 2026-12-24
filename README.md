@@ -12,9 +12,16 @@ Pervestiga/Project/Note/
   .venv/       the note's own Python
 ```
 
-Nothing is sent anywhere: there is no account, and a note is yours to copy, move, or keep in git.
+Your notes are sent nowhere: there is no account, and a note is yours to copy, move, or keep in git. The app itself goes
+online for two things: Python and the packages you install, and, when it starts, to see whether there is a newer version.
 
-Being built, for Windows first. There is no download yet.
+## Get it
+
+**[Download for Windows](https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows/Pervestiga-Setup.exe)**
+(Windows 10 or 11, 64-bit). It installs for you alone and needs no administrator. The installer isn’t signed yet, so
+Windows may say that it protected your PC: choose **More info**, then **Run anyway**.
+
+Mac and Linux come later.
 
 ## How the repository is laid out
 

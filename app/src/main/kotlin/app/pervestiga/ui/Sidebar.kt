@@ -45,6 +45,7 @@ import app.pervestiga.core.liveNotes
 import app.pervestiga.core.search
 import app.pervestiga.core.searchHit
 import app.pervestiga.core.searchTerms
+import app.pervestiga.desktop.Release
 
 private sealed interface Asked {
     data object NewProject : Asked
@@ -115,6 +116,12 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                     if (!folded) items(inside, key = { it.id }) { NoteEntry(desk, it, it.id in running, data.projects, 1) { a -> asked = a } }
                 }
                 if (data.notes.isEmpty() && data.projects.isEmpty()) item { Muted("No notes yet.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = t.faint) }
+            }
+        }
+        desk.newer?.let { v ->
+            Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Version $v is out", Modifier.weight(1f), style = Type.xs, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                desk.bench.computer.release?.let { r -> TextBtn("Download", { openOutside(r.installer) }, strong = true) }
             }
         }
     }
@@ -190,6 +197,7 @@ private fun SettingsMenu(desk: Desk) {
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })
+            Release.VERSION?.let { Text("Version $it", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint) }
         }
         if (keys) Keys { keys = false }
     }

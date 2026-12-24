@@ -35,6 +35,9 @@ interface Computer {
     /** Gives the frame the system draws around a window the window's own colours, as 0xRRGGBB. */
     fun frame(window: java.awt.Window, ground: Int, ink: Int, dark: Boolean) {}
 
+    /** Where this system's app is released, once it is. */
+    val release: Release? get() = null
+
     /** What the system calls the place deleted files go to. */
     val bin: String get() = "Trash"
 

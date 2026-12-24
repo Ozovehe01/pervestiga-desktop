@@ -39,3 +39,32 @@ jobs:
           name: pervestiga-windows
           path: windows/build/compose/binaries/main/exe/*.exe
           if-no-files-found: error
+
+  # What main has is what people get: the newest installer, always under the same address.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: pervestiga-windows, path: got }
+      - name: Release it
+        run: |
+          mv got/*.exe Pervestiga-Setup.exe
+          echo "$VERSION" > version.txt
+          printf '%s\n\n%s\n' "Version $VERSION, for Windows 10 and 11 (64-bit). It installs for you alone and needs no administrator." \
+            "The installer isn’t signed yet, so Windows may say that it protected your PC: choose **More info**, then **Run anyway**." > notes.md
+          if gh release view windows > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit windows --title "Pervestiga for Windows $VERSION" --notes-file notes.md
+          else
+            gh release create windows --target "$GITHUB_SHA" --title "Pervestiga for Windows $VERSION" --notes-file notes.md
+          fi
+          # The version last: an app that reads it finds the installer there.
+          gh release upload windows Pervestiga-Setup.exe --clobber
+          gh release upload windows version.txt --clobber

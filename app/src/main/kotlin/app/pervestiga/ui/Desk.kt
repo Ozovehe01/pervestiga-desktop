@@ -35,6 +35,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var problem by mutableStateOf<String?>(null)
     /** What was done, where that can't be seen by itself. */
     var told by mutableStateOf<String?>(null)
+    /** The newer version that is out. */
+    var newer by mutableStateOf<String?>(null); private set
     /** A new note's title is there to be written at once. */
     var fresh by mutableStateOf<String?>(null)
     /** The user closed this note's last terminal: none is opened by itself. */
@@ -68,6 +70,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     /** The first look at the notes. */
     suspend fun begin() {
+        ui.launch { newer = bench.computer.release?.newer() }
         library.open()
         val d = library.data.value
         (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
