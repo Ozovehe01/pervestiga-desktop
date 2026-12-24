@@ -36,10 +36,12 @@ compose.desktop.application {
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)
         windows {
             iconFile = file("pervestiga.ico")
-            // Where Windows keeps programs that one person installed, apart from what the app keeps for itself.
-            // With "/": the packer is given this in a file in which a "\\" is lost.
+            // Beside what the app keeps for itself (%LOCALAPPDATA%\Pervestiga), never in it: a program's folder goes when it is
+            // removed. One name, as jpackage can't make an installer for one person with a folder in a folder (ICE64); and
+            // no other to choose, so that no folder with something else in it can be taken for the program's.
             perUserInstall = true
-            installationPath = "Programs/Pervestiga"
+            installationPath = "PervestigaApp"
+            dirChooser = false
             menu = true
             shortcut = true
             // The same for every version, so that a new one takes the place of the old.

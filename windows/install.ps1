@@ -2,7 +2,7 @@
 #   install.ps1 <the installer>
 param([string]$New)
 $ErrorActionPreference = "Stop"
-$app = Join-Path $env:LOCALAPPDATA "Programs\Pervestiga\Pervestiga.exe"
+$app = Join-Path $env:LOCALAPPDATA "PervestigaApp\Pervestiga.exe"
 function Install($exe) {
     $log = Join-Path $env:RUNNER_TEMP "install.txt"
     $p = Start-Process $exe -ArgumentList "/qn", "/l*v", $log -PassThru -Wait

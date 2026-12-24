@@ -23,7 +23,10 @@ runs:
       run: ./gradlew :app:test :${{ inputs.system }}:test --continue
     - name: Pack
       shell: bash
-      run: ./gradlew :${{ inputs.system }}:createDistributable :${{ inputs.system }}:${{ inputs.pack }}
+      run: |
+        ./gradlew :${{ inputs.system }}:createDistributable :${{ inputs.system }}:${{ inputs.pack }} && exit
+        tail -n 60 ${{ inputs.system }}/build/compose/logs/*/*.txt # what the packer said
+        exit 1
     - name: Try the packed app
       shell: bash
       run: |
