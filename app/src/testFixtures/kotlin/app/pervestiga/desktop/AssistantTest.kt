@@ -39,7 +39,8 @@ abstract class AssistantTest(private val here: Computer) {
         val left = ArrayDeque(steps.toList())
         b.assistants.ask = { r -> asked += r; left.removeFirstOrNull() ?: AgentReply("Done.", finished = true) }
     }
-    private fun until(what: () -> Boolean) = runBlocking { withTimeout(20_000) { while (!what()) delay(10) } }
+    /** Long enough for a new computer: the first command of a note brings Python to it. */
+    private fun until(what: () -> Boolean) = runBlocking { withTimeout(60_000) { while (!what()) delay(10) } }
     private fun does(vararg calls: AgentCall) = AgentReply("Working on it.", calls.toList(), done = false)
     private fun shell(command: String, interactive: Boolean? = null) = AgentCall("shell", command = command, about = "Testing", interactive = interactive)
     private fun Workbench.note() = runBlocking { library.create("Work") }

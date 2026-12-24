@@ -245,6 +245,20 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         sharing = noteId
     }
 
+    /** The note whose saving to GitHub is open. */
+    var toGitHub by mutableStateOf<String?>(null)
+    /** Goes on when its window is closed; how it ended is then said beside the note. */
+    fun saveToGitHub(noteId: String, repo: String, private: Boolean, end: (app.pervestiga.desktop.GitHub.Saved?, String?) -> Unit) = tried {
+        page?.takeIf { it.id == noteId }?.write()
+        library.inStep(noteId)
+        var saved: app.pervestiga.desktop.GitHub.Saved? = null
+        var no: String? = null
+        try { saved = bench.github.save(noteId, library.folder(noteId), repo, private, "Saved from Pervestiga") } catch (e: Exception) { no = said(e, "save") }
+        // What was only on GitHub is in the folder now.
+        library.inStep(noteId)
+        if (toGitHub == noteId) end(saved, no) else { saved?.let { told = "Saved to github.com/${it.repo}" }; no?.let { problem = it } }
+    }
+
     companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account."; const val SHARE = "Sign in to share a note." }
 
     /** The window closes. */

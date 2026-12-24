@@ -1,0 +1,275 @@
+package app.pervestiga.desktop
+
+import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.NOT_SAVED
+import app.pervestiga.core.repoName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.MergeResult
+import org.eclipse.jgit.api.ResetCommand
+import org.eclipse.jgit.api.errors.GitAPIException
+import org.eclipse.jgit.api.errors.JGitInternalException
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.EmptyProgressMonitor
+import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.lib.RepositoryState
+import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.RemoteRefUpdate
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Notes saved to the user's own GitHub, straight from this computer: nothing of it goes by way of Pervestiga, and no
+ * account there is needed. The key is kept sealed on this computer. A note's folder becomes a git repository like any
+ * other, so git in the terminal goes on from it, and git doesn't have to be installed for it.
+ */
+class GitHub(private val file: File, private val computer: Computer, private val api: String = "https://api.github.com", private val home: String = "https://github.com") {
+    @Serializable internal data class Kept(val token: String, val login: String, val id: Long? = null)
+    private val json = Json { ignoreUnknownKeys = true }
+    @Volatile private var kept: Kept? = runCatching { json.decodeFromString(Kept.serializer(), computer.unsealed(file.readBytes()).decodeToString()) }.getOrNull()
+    private val name = MutableStateFlow(kept?.login)
+    /** The GitHub account notes are saved to; null: none yet. */
+    val login: StateFlow<String?> = name
+
+    private val going = MutableStateFlow<Set<String>>(emptySet())
+    /** The notes that are being saved: their folders stay where they are meanwhile. */
+    val saving: StateFlow<Set<String>> = going
+
+    // ---------------------------------------------------------------- whose GitHub
+
+    /** Connects with a key the user made on GitHub. */
+    suspend fun connect(token: String) {
+        val a = ask("GET", "/user", token.trim())
+        if (a.status == 401) throw FriendlyException("GitHub didn’t accept this token. Make a new one, and paste all of it.")
+        val user = read(a)
+        keep(Kept(token.trim(), user.text("login")!!, (user["id"] as? JsonPrimitive)?.longOrNull))
+    }
+
+    /** git, when it is installed on this computer. */
+    private val git get() = computer.path.split(File.pathSeparator).filter { it.isNotBlank() }.flatMap { listOf(File(it, "git.exe"), File(it, "git")) }.firstOrNull { it.isFile && it.canExecute() }
+    /** Whether git can be asked for a sign-in: the one it has, or a new one in the browser. */
+    val signsIn: Boolean get() = git != null
+
+    /** Connects with the sign-in git has on this computer. Where git comes with a way to sign in, as it does on Windows, that opens in the browser. */
+    suspend fun signIn() {
+        val given = credential("fill", "protocol=https\nhost=github.com\n\n")
+        val token = given.lineSequence().firstOrNull { it.startsWith("password=") }?.substringAfter('=')?.ifBlank { null } ?: throw FriendlyException("git has no GitHub sign-in on this computer. Use a token instead.")
+        try { connect(token) } catch (e: FriendlyException) { credential("reject", given + "\n"); throw FriendlyException("The GitHub sign-in git had has ended. Try again to sign in anew.") }
+        // git keeps it too, for the terminal.
+        credential("approve", given + "\n")
+    }
+    private suspend fun credential(what: String, asked: String): String = withContext(Dispatchers.IO) {
+        val p = ProcessBuilder(git?.path ?: throw FriendlyException("git isn’t installed on this computer. Use a token instead."), "credential", what)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("GIT_TERMINAL_PROMPT" to "0", "GIT_ASKPASS" to "", "SSH_ASKPASS" to "", "PATH" to computer.path) }.start()
+        try {
+            p.outputStream.use { it.write(asked.toByteArray()) }
+            runInterruptible { if (!p.waitFor(5, TimeUnit.MINUTES)) throw FriendlyException("Signing in took too long. Try again.") }
+            p.inputStream.readBytes().decodeToString()
+        } finally { p.descendants().forEach { it.destroy() }; p.destroy() }
+    }
+
+    suspend fun disconnect() = keep(null)
+    private suspend fun keep(k: Kept?) = withContext(Dispatchers.IO) {
+        kept = k
+        // Kept or not on the disk, it holds for as long as the app is open.
+        runCatching {
+            if (k == null) file.delete()
+            else {
+                val part = File(file.path + ".part").apply { parentFile.mkdirs(); delete(); createNewFile(); setReadable(false, false); setReadable(true, true) }
+                part.writeBytes(computer.sealed(json.encodeToString(Kept.serializer(), k).encodeToByteArray()))
+                java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        name.value = k?.login
+    }
+
+    // ---------------------------------------------------------------- the repository
+
+    private suspend fun ask(method: String, path: String, token: String, body: JsonObject? = null): Answer =
+        Net.ask(method, api + path, mapOf("authorization" to "Bearer $token", "accept" to "application/vnd.github+json", "x-github-api-version" to "2022-11-28", "user-agent" to "Pervestiga"), body?.toString())
+    private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.yes(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull == true
+
+    private suspend fun read(a: Answer): JsonObject {
+        val o = runCatching { json.parseToJsonElement(a.text).jsonObject }.getOrNull()
+        if (a.ok && o != null) return o
+        if (a.status == 401) { disconnect(); throw FriendlyException("GitHub no longer accepts this sign-in. Connect again.") }
+        val why = (runCatching { o?.get("errors")?.jsonArray?.firstNotNullOfOrNull { (it as? JsonObject)?.text("message") } }.getOrNull() ?: o?.text("message"))?.trimEnd('.')
+        throw FriendlyException(if (a.status >= 500 || why == null) "GitHub isn’t answering right now. Try again in a moment." else "GitHub said no: $why.")
+    }
+
+    /** Has the repository ready to be saved to; it is made when it isn't there. */
+    private suspend fun ready(repo: String, private: Boolean, k: Kept): String {
+        val a = ask("GET", "/repos/$repo", k.token)
+        if (a.status != 404) {
+            val o = read(a)
+            if (o.yes("archived")) throw FriendlyException("$repo is archived: nothing can be saved to it.")
+            if ((o["permissions"] as? JsonObject)?.yes("push") == false) throw FriendlyException("You can’t save to $repo. Choose a repository of yours.")
+            return o.text("full_name") ?: repo
+        }
+        val (owner, called) = repo.split('/')
+        val made = ask("POST", if (owner.equals(k.login, ignoreCase = true)) "/user/repos" else "/orgs/$owner/repos", k.token, buildJsonObject { put("name", called); put("private", private) })
+        if (made.status == 404 || made.status == 403) throw FriendlyException("$repo isn’t there, and this sign-in can’t make it. Make it on GitHub first, or connect with a token that has “repo” ticked.")
+        return read(made).text("full_name") ?: repo
+    }
+
+    /** The repository this folder goes to already: its "origin", when that is on GitHub. */
+    suspend fun repoOf(folder: File): String? = withContext(Dispatchers.IO) {
+        if (!File(folder, ".git").exists()) null
+        else runCatching { Git.open(folder).use { g -> g.repository.config.getString("remote", "origin", "url")?.removePrefix("$home/")?.let(::repoName) } }.getOrNull()
+    }
+
+    /** [link]: where it is now. [left]: files that GitHub doesn't take, by their path in the folder. */
+    class Saved(val repo: String, val link: String, val left: List<String>)
+
+    /**
+     * Saves [folder] to [repo] as it is now. New work goes on top of what is there: nothing on GitHub is written over,
+     * and what is only there is brought in. When the same lines changed on both, nothing is sent.
+     */
+    suspend fun save(noteId: String, folder: File, repo: String, private: Boolean, message: String): Saved {
+        val k = kept ?: throw FriendlyException("Connect GitHub first.")
+        if (noteId in going.value) throw FriendlyException("This note is being saved already.")
+        going.update { it + noteId }
+        try {
+            val name = ready(repo, private, k)
+            val here = currentCoroutineContext()
+            return withContext(Dispatchers.IO) {
+                try { Saved(name, "$home/$name", put(folder, name, message, k) { !here.isActive }) }
+                catch (e: CancellationException) { throw e }
+                catch (e: FriendlyException) { throw e }
+                catch (e: Exception) { if (!here.isActive) throw CancellationException("stopped"); throw FriendlyException(why(e, folder)) }
+            }
+        } finally { going.update { it - noteId } }
+    }
+
+    private fun why(e: Exception, folder: File): String {
+        System.err.println("github: $e")
+        val all = generateSequence<Throwable>(e) { it.cause }.toList()
+        val said = all.joinToString(" ") { it.message.orEmpty() }
+        return when {
+            "not authorized" in said || "not permitted" in said || "authentication" in said.lowercase() -> "GitHub didn’t let this sign-in save there. Connect again, with a token that has “repo” ticked."
+            all.any { it is org.eclipse.jgit.errors.LockFailedException } || "index.lock" in said || "Cannot lock" in said -> "Another program is using git in this folder. Try again when it is done."
+            e is org.eclipse.jgit.api.errors.TransportException -> "GitHub couldn’t be reached. Check your connection and try again."
+            e is GitAPIException || e is JGitInternalException || e is IOException -> "The note couldn’t be saved: ${(all.last().message ?: "git failed").replace(folder.path + File.separator, "").trimEnd('.')}."
+            else -> throw e
+        }
+    }
+
+    internal fun put(folder: File, repo: String, message: String, k: Kept, stopped: () -> Boolean): List<String> {
+        val url = "$home/$repo.git"
+        val key = UsernamePasswordCredentialsProvider("x-access-token", k.token)
+        val me = PersonIdent(k.login, "${k.id?.let { "$it+" }.orEmpty()}${k.login}@users.noreply.github.com")
+        val watch = object : EmptyProgressMonitor() { override fun isCancelled() = stopped() }
+        // The folder's own repository, not one it happens to be inside.
+        (if (File(folder, ".git").exists()) Git.open(folder) else Git.init().setDirectory(folder).setInitialBranch("main").call()).use { git ->
+            val r = git.repository
+            if (r.repositoryState !in setOf(RepositoryState.SAFE, RepositoryState.BARE)) throw FriendlyException("git is in the middle of something in this folder. Finish it in the terminal, then save again.")
+            var here = r.fullBranch?.takeIf { it.startsWith(Constants.R_HEADS) }?.removePrefix(Constants.R_HEADS) ?: throw FriendlyException("This folder isn’t on a branch. Switch to one in the terminal, then save again.")
+            val left = leaveOut(folder, r)
+            val origin = r.config.getString("remote", "origin", "url")
+            if (origin == null) r.config.apply { setString("remote", "origin", "url", url); setString("remote", "origin", "fetch", "+refs/heads/*:refs/remotes/origin/*"); save() }
+            // Another origin is the user's own, and stays.
+            val ours = origin == null || repoName(origin.removePrefix("$home/")).equals(repo, ignoreCase = true)
+
+            val there = git.lsRemote().setRemote(url).setCredentialsProvider(key).setTimeout(60).callAsMap()
+            val branch = there["HEAD"]?.let { h -> if (h.isSymbolic) h.target.name else there.values.firstOrNull { it.name.startsWith(Constants.R_HEADS) && it.objectId == h.objectId }?.name }?.removePrefix(Constants.R_HEADS)
+            var theirs: ObjectId? = null
+            if (branch != null) {
+                theirs = git.fetch().setRemote(url).setCredentialsProvider(key).setTimeout(60).setProgressMonitor(watch)
+                    .setRefSpecs(RefSpec("+refs/heads/$branch:" + if (ours) "refs/remotes/origin/$branch" else "refs/pervestiga/$branch")).call().getAdvertisedRef("refs/heads/$branch")?.objectId
+                if (r.resolve(Constants.HEAD) == null && theirs != null) {
+                    // What is there comes first, and the folder's own files on top of it.
+                    r.updateRef(Constants.HEAD).link(Constants.R_HEADS + branch)
+                    r.updateRef(Constants.R_HEADS + branch).apply { setNewObjectId(theirs) }.forceUpdate()
+                    git.reset().setMode(ResetCommand.ResetType.MIXED).call()
+                    val missing = git.status().call().missing
+                    if (missing.isNotEmpty()) git.checkout().apply { missing.forEach { addPath(it) } }.call()
+                    here = branch
+                }
+            }
+
+            git.add().addFilepattern(".").call()
+            git.add().addFilepattern(".").setUpdate(true).call()
+            if (stopped()) throw CancellationException("stopped")
+            val now = git.status().call()
+            if (r.resolve(Constants.HEAD) == null || now.added.isNotEmpty() || now.changed.isNotEmpty() || now.removed.isNotEmpty())
+                git.commit().setMessage(message).setAuthor(me).setCommitter(me).setSign(false).call()
+
+            if (theirs != null && here == branch && !holds(r, theirs)) {
+                val m = git.merge().include(theirs).setCommit(false).call()
+                when (m.mergeStatus) {
+                    MergeResult.MergeStatus.MERGED_NOT_COMMITTED -> git.commit().setMessage("Merge what changed on GitHub").setAuthor(me).setCommitter(me).setSign(false).call()
+                    MergeResult.MergeStatus.FAST_FORWARD, MergeResult.MergeStatus.ALREADY_UP_TO_DATE, MergeResult.MergeStatus.MERGED -> Unit
+                    else -> {
+                        // Everything of the user's is in the commit: the folder is as it was before.
+                        if (m.mergeStatus != MergeResult.MergeStatus.FAILED) git.reset().setMode(ResetCommand.ResetType.HARD).call()
+                        throw FriendlyException("The same lines were changed on GitHub and here, so nothing was sent. Bring them together with git in the terminal, then save again.")
+                    }
+                }
+            }
+
+            val sent = git.push().setRemote(url).setCredentialsProvider(key).setTimeout(60).setProgressMonitor(watch).setRefSpecs(RefSpec("refs/heads/$here:refs/heads/$here")).call().flatMap { p -> p.remoteUpdates.map { it to p.messages.orEmpty() } }
+            for ((u, words) in sent) when (u.status) {
+                RemoteRefUpdate.Status.OK, RemoteRefUpdate.Status.UP_TO_DATE -> Unit
+                RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD, RemoteRefUpdate.Status.REJECTED_REMOTE_CHANGED -> throw FriendlyException("There is newer work on “$here” on GitHub. Bring it in with git in the terminal, then save again.")
+                else -> throw FriendlyException("GitHub didn’t take it: ${(u.message ?: words.lines().firstOrNull { it.isNotBlank() } ?: u.status.name).trim().trimEnd('.')}.")
+            }
+            if (ours) {
+                // As git itself leaves it: the branch knows where it goes.
+                r.updateRef("refs/remotes/origin/$here").apply { setNewObjectId(r.resolve(Constants.HEAD)) }.forceUpdate()
+                if (r.config.getString("branch", here, "remote") == null) r.config.apply { setString("branch", here, "remote", "origin"); setString("branch", here, "merge", Constants.R_HEADS + here); save() }
+            }
+            return left
+        }
+    }
+
+    /** Whether what is here has all of [theirs] in it. */
+    private fun holds(r: Repository, theirs: ObjectId): Boolean = RevWalk(r).use { w -> w.isMergedInto(w.parseCommit(theirs), w.parseCommit(r.resolve(Constants.HEAD))) }
+
+    /**
+     * What isn't saved: what tools make again, files with passwords and keys, and files over GitHub's 100 MB, which it
+     * refuses with everything else in the save. It is said in the repository's own list, beside what the user put there.
+     */
+    private fun leaveOut(folder: File, r: Repository): List<String> {
+        val large = ArrayList<String>()
+        val made = NOT_SAVED.filter { it.endsWith("/") }.mapTo(HashSet()) { it.trimEnd('/') } + ".git"
+        fun walk(dir: File, at: String) {
+            for (f in dir.listFiles().orEmpty().sorted()) {
+                val path = if (at.isEmpty()) f.name else "$at/${f.name}"
+                if (java.nio.file.Files.isSymbolicLink(f.toPath())) continue
+                if (f.isDirectory) { if (f.name !in made) walk(f, path) } else if (f.length() > 99_999L * 1024) large += path
+            }
+        }
+        walk(folder, "")
+        val list = File(r.commonDirectory, "info/exclude")
+        val theirs = if (list.isFile) list.readLines().let { l -> if (FROM in l && TO in l) l.take(l.indexOf(FROM)) + l.drop(l.indexOf(TO) + 1) else l } else emptyList()
+        list.parentFile.mkdirs()
+        list.writeText((theirs + FROM + NOT_SAVED + large.map { "/" + it.replace(Regex("[\\\\*?\\[\\]#! ]")) { m -> "\\" + m.value } } + TO).joinToString("\n", postfix = "\n"))
+        return large
+    }
+    private companion object { const val FROM = "# Left out by Pervestiga"; const val TO = "# Pervestiga's end here" }
+}

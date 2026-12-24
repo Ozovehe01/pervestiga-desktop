@@ -20,11 +20,11 @@ import java.time.Duration
 import java.util.Properties
 
 /** Where Pervestiga is, as the phone's app has it. The key says which project a request is for; it opens nothing. */
-class Site(val web: String, val accounts: String, val key: String) {
+class Site(val web: String, val accounts: String, val key: String, val github: String = "https://github.com", val githubApi: String = "https://api.github.com") {
     companion object {
         val ours: Site by lazy {
             val p = Properties().apply { Site::class.java.getResourceAsStream("/pervestiga.properties")!!.use(::load) }
-            Site(p.getProperty("webUrl"), p.getProperty("supabaseUrl"), p.getProperty("supabaseAnonKey"))
+            Site(p.getProperty("webUrl"), p.getProperty("supabaseUrl"), p.getProperty("supabaseAnonKey"), p.getProperty("github", "https://github.com"), p.getProperty("githubApi", "https://api.github.com"))
         }
     }
 }

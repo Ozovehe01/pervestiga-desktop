@@ -21,6 +21,7 @@ dependencies {
     implementation(desktop.compose.material3)
     implementation(desktop.pty4j)
     implementation(desktop.jlatexmath)
+    implementation(desktop.jgit)
     implementation(libs.markdown.m3)
     runtimeOnly(desktop.slf4j.nop)
     // The checks every system goes through, run by each one's own tests on that system.

@@ -7,6 +7,7 @@ pty4j = "0.13.12"
 compose-desktop = { module = "org.jetbrains.compose.desktop:desktop", version.ref = "compose" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.9.0" }
 jlatexmath = { module = "org.scilab.forge:jlatexmath", version = "1.0.7" }
+jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version = "7.8.1.202611041320-r" }
 jna = { module = "net.java.dev.jna:jna", version = "5.14.0" } # pty4j's own
 jna-platform = { module = "net.java.dev.jna:jna-platform", version = "5.14.0" }
 pty4j = { module = "org.jetbrains.pty4j:pty4j", version.ref = "pty4j" }

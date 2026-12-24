@@ -151,7 +151,7 @@ private fun ShareDialog(desk: Desk, id: String, onClose: () -> Unit) {
         },
         confirmButton = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                share?.let { s -> TextBtn("Open", { openOutside(shares.link(s)) }) }
+                TextBtn("Open", { share?.let { openOutside(shares.link(it)) } }, enabled = share != null)
                 TextBtn(if (copied) "Copied" else "Copy link", {
                     act("copy") {
                         val s = share ?: shares.start(id).also { share = it }

@@ -13,8 +13,8 @@ Pervestiga/Project/Note/
 ```
 
 Your notes stay on your computer, and a note is yours to copy, move, or keep in git. No account is needed for notes, cells
-and the terminal. The app itself goes online for two things: Python and the packages you install, and, when it starts, to see
-whether there is a newer version.
+and the terminal. By itself the app goes online for two things: Python and the packages you install, and, when it starts, to
+see whether there is a newer version.
 
 A cell can also run in the cloud, on a GPU or in R, Julia, C, C++, Fortran or MATLAB. For that you sign in, and the cell's
 code is sent to Pervestiga. What it prints and makes comes back into the note's folder.
@@ -25,7 +25,12 @@ changed there. For that you sign in, and your request and what it reads of the n
 provider that answers.
 
 A note can also sync with your Pervestiga account, to be the same on your other devices. Only the notes you choose are sent:
-their text, cells and results. The files in `data/` and the packages stay on your computer.
+their text, cells and results. The files in `data/` and the packages stay on your computer. A synced note can be shared:
+with people you add by username, or by a link anyone can open and read.
+
+A note can be exported as a Jupyter notebook, a web page or Markdown, and saved to a GitHub repository of yours. That goes
+straight from your computer to GitHub, without an account here. Nothing there is written over, and packages, passwords, keys
+and files over 100 MB are left out.
 
 ## Get it
 

@@ -26,6 +26,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         else away(listOf(id)) { library.place(id, project) }
     }
     val shares = Shares(account, cloud, sync, site)
+    val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
     val assistants = Assistants(this)
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
@@ -36,7 +37,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     private val later = ConcurrentHashMap.newKeySet<String>()
 
     /** Something of this note's is going on in its folder: a program in a terminal, a cell. */
-    fun busy(noteId: String): Boolean = assistants.busy(noteId) || shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
+    fun busy(noteId: String): Boolean = noteId in github.saving.value || assistants.busy(noteId) || shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
     val busy: Boolean get() = library.data.value.notes.keys.any(::busy)
 
     /** Leaves the folder alone (a folder that a program is in can't be moved on Windows) while [then] does something with it. */

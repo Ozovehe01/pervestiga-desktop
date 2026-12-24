@@ -157,6 +157,7 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
             if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
             MenuRow("Share…", { close(); desk.share(note.id) })
             MenuRow("Export…", { exporting = true })
+            MenuRow("Save to GitHub…", { close(); desk.toGitHub = note.id })
             MenuRow("Delete", { close(); ask(Asked.Delete(note)) }, color = t.fail)
         }
     })

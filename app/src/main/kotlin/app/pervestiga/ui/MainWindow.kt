@@ -89,6 +89,7 @@ class MainWindow(private val desk: Desk) {
                 }
                 SyncDialogs(desk)
                 ShareDialogs(desk)
+                GitHubDialog(desk)
                 desk.signingIn?.let { SignInScreen(desk.bench.account, it.why, desk::signedIn) }
             }
         }
