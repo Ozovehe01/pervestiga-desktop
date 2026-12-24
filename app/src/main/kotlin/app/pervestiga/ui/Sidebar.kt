@@ -176,7 +176,7 @@ private fun Entry(
             Text(text, style = Type.sm.copy(fontWeight = if (folded != null) FontWeight.Medium else null), color = if (chosen || folded != null) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (under != null) Text(under, style = Type.xs, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (running) Arc(t.run, 14.dp)
+        if (running) Busy(t.run, 14.dp)
         if (menu != null) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             if (over || open || chosen) IconBtn(Icons.More, "More", { open = true }, size = 24.dp)
             else if (pinned) BjIcon(Icons.Pin, tint = t.faint, size = 13.dp)

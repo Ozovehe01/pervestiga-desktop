@@ -95,7 +95,7 @@ private fun Tab(shell: Shell, chosen: Boolean, onChoose: () -> Unit, onClose: ()
         Modifier.height(26.dp).hoverable(source).background(if (chosen) t.line else if (over) t.tint else Color.Transparent, CutSm).plainClick(onClick = onChoose).padding(start = 9.dp, end = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (program != null) Arc(t.run, 12.dp)
+        if (program != null) Busy(t.run, 12.dp)
         Text(program?.ifEmpty { null } ?: "Terminal ${shell.number}", Modifier.widthIn(max = 160.dp), style = Type.xs, color = if (chosen) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconBtn(Icons.X, "Close", onClose, size = 20.dp)
     }

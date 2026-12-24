@@ -31,7 +31,7 @@ compose.desktop.application {
         packageName = "Pervestiga"
         packageVersion = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vendor = "Pervestiga"
-        description = "Run the experiment. Keep what happened."
+        description = "A lab notebook on your own computer"
         @Suppress("UNCHECKED_CAST")
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)
         windows {

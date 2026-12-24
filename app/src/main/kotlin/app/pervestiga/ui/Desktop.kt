@@ -64,7 +64,7 @@ internal object Fonts {
     private fun of(vararg faces: Pair<String, FontWeight>) = FontFamily(faces.map { (name, weight) -> Font("pervestiga-$name", letters(name), weight) })
     val display = of("archivo_mighty" to FontWeight(780))
     val sans = of("archivo_regular" to FontWeight.Normal, "archivo_medium" to FontWeight.Medium, "archivo_semibold" to FontWeight.SemiBold)
-    val mono = of("jetbrains_mono_regular" to FontWeight.Normal, "jetbrains_mono_medium" to FontWeight.Medium)
+    val mono = of("jetbrains_mono_regular" to FontWeight.Normal, "jetbrains_mono_medium" to FontWeight.Medium, "jetbrains_mono_bold" to FontWeight.Bold)
 }
 
 /** The theme the user chose; Settings keeps it. */

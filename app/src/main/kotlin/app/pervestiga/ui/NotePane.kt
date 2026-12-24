@@ -115,7 +115,7 @@ fun NotePane(desk: Desk, page: Page, modifier: Modifier = Modifier) {
                                 val below = e.type == KeyEventType.KeyDown && e.key == Key.Enter && e.isAltPressed
                                 if (below) page.add(-1).let { target = it; desk.fresh = it }
                                 below
-                            }, placeholder = "Write what you are trying to find out.", minHeight = 56.dp)
+                            }, placeholder = "Write what you are trying to find out.", minHeight = if (page.body.text.isEmpty()) 56.dp else 0.dp)
                             LaunchedEffect(page.body.text) { page.write() }
                             val failed = firstFailed(cells.map { cellState(it.content, it.lastRun) })
                             if (cells.size > 1 && failed != null && rounds[page.id] == null) TextBtn("Cell $failed failed. Go to it", { target = cells[failed - 1].id })

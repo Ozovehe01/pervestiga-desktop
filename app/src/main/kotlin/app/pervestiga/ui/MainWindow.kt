@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -108,14 +109,23 @@ class MainWindow(private val desk: Desk) {
         }
     }
 
-    /** Before there is a note. */
+    /** Before there is a note: the front page's metal, and what a note is. */
     @Composable
-    private fun Nothing() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 440.dp).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Run the experiment. Keep what happened.", style = Type.title, color = t.fg)
-            Muted("Each note is a folder on this computer. Its cells, its terminal and any other program work in it.")
-            Text(desk.library.root.path, style = headerMono, color = t.faint)
-            FilledBtn("New note", { desk.newNote() }, Modifier.padding(top = 6.dp), icon = Icons.Plus)
+    private fun Nothing() = BoxWithConstraints(Modifier.fillMaxSize()) {
+        val radius = minOf(maxWidth * 0.24f, maxHeight * 0.34f, 260.dp)
+        val middle = maxHeight * 0.44f
+        // From the sidebar's line on: the strip the divider is dragged by lies between (Splitter).
+        Metal(maxWidth - radius - 44.dp, middle, radius, Modifier.fillMaxHeight().requiredWidth(maxWidth + 8.dp), motionAllowed())
+        // The title stands on the edge that runs out of the coil, as on the front page.
+        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp)) {
+            Column(Modifier.height(middle - radius * 0.08f - 22.dp), verticalArrangement = Arrangement.Bottom) {
+                Text("A lab notebook\non your own\ncomputer.", style = Type.h1, color = t.fg)
+            }
+            Column(Modifier.padding(top = 48.dp).widthIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Muted("Each note is a folder. Its cells, its terminal and any other program work in it.")
+                Text(desk.library.root.path, style = headerMono, color = t.faint)
+                FilledBtn("New note", { desk.newNote() }, Modifier.padding(top = 8.dp), icon = Icons.Plus)
+            }
         }
     }
 }

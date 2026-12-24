@@ -1,6 +1,6 @@
-# Pervestiga for Windows, Mac and Linux
+# Pervestiga for Windows
 
-A research notebook that lives on your computer. Each note is a real folder, and its cells, its terminal and any
+A lab notebook on your own computer. Each note is a real folder, and its cells, its terminal and any
 other program work in it:
 
 ```

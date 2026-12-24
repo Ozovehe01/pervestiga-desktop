@@ -35,7 +35,7 @@ compose.desktop.application {
         // A Mac takes no version that begins with 0.
         packageVersion = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vendor = "Pervestiga"
-        description = "Run the experiment. Keep what happened."
+        description = "A lab notebook on your own computer"
         @Suppress("UNCHECKED_CAST")
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)
         macOS { bundleID = "app.pervestiga.desktop" }

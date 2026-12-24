@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Cell
 import app.pervestiga.core.CellNoteSide
 import app.pervestiga.core.CellState
-import app.pervestiga.core.KnotState
+import app.pervestiga.core.EdgeState
 import app.pervestiga.core.NoteIndexItem
 import app.pervestiga.core.RunOutcome
 import app.pervestiga.core.cellState
@@ -68,15 +68,15 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
     LaunchedEffect(c.before.text, c.after.text) { page.write() }
 
     val edge = when {
-        going != null -> KnotState.Running
-        stale -> KnotState.Stale
-        else -> when (cellState(cell.content, last)) { CellState.Ok -> KnotState.Ok; CellState.Failed -> KnotState.Failed; else -> KnotState.None }
+        going != null -> EdgeState.Running
+        stale -> EdgeState.Stale
+        else -> when (cellState(cell.content, last)) { CellState.Ok -> EdgeState.Ok; CellState.Failed -> EdgeState.Failed; else -> EdgeState.None }
     }
     Column(Modifier.fillMaxWidth().padding(top = 26.dp).cellEdge(edge)) {
         Box(formats(c.before)) { CellNote(c.before, CellNoteSide.Before, cell.filename, index, false, notes, desk::open) }
         CellHeader(index + 1, cell.filename, language = {
             Box {
-                TextBtn(languageConfig(c.language).label, { picking = true }, style = headerMono)
+                TextBtn(languageConfig(c.language).label, { picking = true }, style = beside)
                 Menu(picking, { picking = false }) { pickerLanguages().forEach { l -> MenuRow(l.label, { picking = false; c.choose(l.id); page.write() }, chosen = l.id == c.language) } }
             }
         }) {
