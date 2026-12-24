@@ -63,6 +63,8 @@ fun pervestiga(computer: Computer, args: Array<String> = emptyArray()) {
                     desk.begin()
                     while (true) { delay(3_000); desk.look() }
                 }
+                val front = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+                LaunchedEffect(front) { bench.sync.near = front }
                 window.Content(this@Window.window)
                 if (asking) PervestigaTheme { ConfirmDialog("A program or a cell is still running. Closing Pervestiga stops it.", "Close Pervestiga?", "Close") { asking = false; if (it) quit() } }
             }

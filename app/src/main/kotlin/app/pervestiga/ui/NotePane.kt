@@ -171,16 +171,19 @@ private fun Head(desk: Desk, page: Page, outcome: String?) {
     val focus = remember { FocusRequester() }
     var field by remember(page) { mutableStateOf(TextFieldValue(page.title, TextRange(page.title.length))) }
     if (field.text != page.title) field = TextFieldValue(page.title, TextRange(page.title.length))
-    Named(folder.path) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      Box(Modifier.weight(1f)) { Named(folder.path) {
         Text(
-            folder.relativeToOrSelf(desk.library.root.parentFile).path, Modifier.padding(top = 22.dp).plainClick { desk.reveal(folder) }.semantics { contentDescription = "Show folder ${folder.path}" },
+            folder.relativeToOrSelf(desk.library.root.parentFile).path, Modifier.plainClick { desk.reveal(folder) }.semantics { contentDescription = "Show folder ${folder.path}" },
             style = headerMono, color = t.faint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
+      } }
+      SyncLine(desk, page.id)
     }
     var had by remember(page) { mutableStateOf(false) }
     BasicTextField(
         field, { v -> field = v.copy(text = v.text.replace("\n", "")); page.title = field.text; page.write() },
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp).focusRequester(focus).semantics { contentDescription = "Title" }
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp).focusRequester(focus).semantics { contentDescription = "Title" }
             .onFocusChanged { if (had && !it.isFocused) desk.settle(page); had = it.isFocused }
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.DirectionDown)) { runCatching { page.body.focus.requestFocus() }; true } else false },
         textStyle = Type.title.copy(color = t.fg), cursorBrush = SolidColor(t.fg),

@@ -85,6 +85,7 @@ class MainWindow(private val desk: Desk) {
                 desk.cloudingAll?.let { n ->
                     ConfirmDialog(if (n == 1) "One of them runs in the cloud, and may count as a GPU run." else "$n of them run in the cloud, and may count as GPU runs.", "Run all cells?", "Run all") { desk.cloudingAll = null; if (it) desk.runAll(asked = true) }
                 }
+                SyncDialogs(desk)
                 desk.signingIn?.let { SignInScreen(desk.bench.account, it.why, desk::signedIn) }
             }
         }

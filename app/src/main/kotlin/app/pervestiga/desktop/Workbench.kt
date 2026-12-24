@@ -19,6 +19,12 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val cloud = Cloud(account, site)
     val cells = Cells(computer, library, environments, cloud, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
+    val sync: Sync = Sync(account, library, File(computer.own, "sync"), scope) { id, project, move ->
+        // A terminal the user works in isn't closed for a change made elsewhere.
+        if (!move) { settle(id); true }
+        else if (busy(id) || shells.all.value[id].orEmpty().any { it.used }) false
+        else away(listOf(id)) { library.place(id, project) }
+    }
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
     /** Notes whose folders are on their way to another name or place: no terminal is opened in them meanwhile. */
@@ -63,15 +69,16 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
 
     // Each says what went wrong; null: done.
     suspend fun move(noteId: String, project: String?): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.place(noteId, project) }) null else stuck
-    suspend fun delete(noteId: String): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.remove(noteId, computer::trash) }) null else stuck
+    suspend fun delete(noteId: String): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.remove(noteId, computer::trash) }) { sync.deleted(listOf(noteId)); null } else stuck
     suspend fun renameProject(id: String, name: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.renameProject(id, name) }) null else stuck }
-    suspend fun deleteProject(id: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.removeProject(id, computer::trash) }) null else stuck }
+    suspend fun deleteProject(id: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.removeProject(id, computer::trash) }) { sync.deleted(n); null } else stuck }
     private fun notesIn(project: String) = library.data.value.notes.values.filter { it.projectId == project }.map { it.id }
 
     /** The app closes: what runs ends, and folders that waited get their names. */
     suspend fun end() {
         cells.close()
         shells.closeAll()
+        sync.end()
         for (id in later) away(listOf(id)) { library.place(id) }
     }
 }

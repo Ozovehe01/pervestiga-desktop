@@ -10,6 +10,7 @@ import app.pervestiga.desktop.Page
 import app.pervestiga.desktop.Settings
 import app.pervestiga.desktop.Shell
 import app.pervestiga.desktop.Workbench
+import app.pervestiga.desktop.said
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         ui.launch { newer = bench.computer.release?.newer() }
         library.open()
         bench.cells.resume()
+        bench.sync.begin()
         val d = library.data.value
         (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
     }
@@ -95,7 +97,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     }
 
     private fun tried(what: suspend () -> Unit) = ui.launch {
-        try { what() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message ?: "That couldn’t be done." }
+        try { what() } catch (e: CancellationException) { throw e } catch (e: app.pervestiga.desktop.Refused) { problem = said(e) } catch (e: Exception) { problem = e.message ?: "That couldn’t be done." }
     }
 
     /** Shows it in the system's file manager. */
@@ -184,7 +186,16 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         commands.trim().lines().forEach { shell.type(it + "\r") }
     }
 
-    private companion object { const val CLOUD = "Sign in to run cells in the cloud." }
+    /** The note the user is asked about: whether it is to sync, or no longer. */
+    var syncing by mutableStateOf<String?>(null)
+    var unsyncing by mutableStateOf<String?>(null)
+    /** Sync's own window is open. */
+    var syncList by mutableStateOf(false)
+    fun sync(noteId: String) = withAccount(SYNC) { syncing = noteId }
+    fun syncAll() = withAccount(SYNC) { syncList = true }
+    fun unsync(noteId: String, delete: Boolean) = tried { bench.sync.off(noteId, delete) }
+
+    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val SYNC = "Sign in to sync notes with your account." }
 
     /** The window closes. */
     suspend fun end() {

@@ -161,6 +161,9 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     /** Makes a change of the user's. The folder has it at the next [inStep]. */
     fun change(op: Op) = state.update { d -> d.apply(op, now().toString()).copy(outbox = emptyList()) }
 
+    /** Takes in what came from elsewhere. [f] is asked again when the notes changed meanwhile. */
+    fun alter(f: (LocalData) -> LocalData) = state.update(f)
+
     /** One look at a note and its folder, both ways, until they agree. True when a file is still being written: look again in a moment. */
     suspend fun inStep(noteId: String): Boolean = inStep(noteId) {}
 
@@ -206,10 +209,12 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
         if (to.sameAs(from)) from.renameTo(to) else try { Files.move(from.toPath(), to.toPath()); true } catch (_: IOException) { false }
 
     /** A new note, with its folder. Its id. */
-    suspend fun create(title: String, project: String? = null): String = finding.withLock {
+    suspend fun create(title: String, project: String? = null, id: String = UUID.randomUUID().toString()): String = finding.withLock {
         withContext(Dispatchers.IO) {
             val dir = free(if (project == null) root else File(root, project), title)
-            val note = Note(id = UUID.randomUUID().toString(), userId = ME, projectId = project, title = title.trim(), createdAt = now().toString(), updatedAt = now().toString())
+            val note = Note(id = id, userId = ME, projectId = project, title = title.trim(), createdAt = now().toString(), updatedAt = now().toString())
+            // What was known of a folder it had before says nothing of this one.
+            away.remove(id); part(id).deleteRecursively()
             for (d in listOf(CELLS_DIR, DATA_DIR, RESULTS_DIR)) File(dir, d).mkdirs()
             File(dir, NOTE_FILE).writeText(NoteBook.textOf(note))
             places[note.id] = dir.relativeTo(root).invariantSeparatorsPath

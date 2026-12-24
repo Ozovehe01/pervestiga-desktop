@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -70,12 +71,23 @@ class Account(private val file: File, private val computer: Computer, private va
 
     // ---------------------------------------------------------------- asking
 
-    private suspend fun ask(method: String, path: String, body: JsonObject? = null, token: String? = null): String {
-        val a = Net.ask(method, site.accounts + path, mapOf("apikey" to site.key, "authorization" to "Bearer ${token ?: site.key}"), body?.toString())
+    private fun headers(token: String?) = mapOf("apikey" to site.key, "authorization" to "Bearer ${token ?: site.key}")
+
+    private suspend fun ask(method: String, path: String, body: JsonElement? = null, token: String? = null, more: Map<String, String> = emptyMap()): String =
+        read(Net.ask(method, site.accounts + path, headers(token) + more, body?.toString()))
+
+    /** What the account keeps, as whoever is signed in. The login is renewed once if it turns out to have ended. */
+    suspend fun rows(method: String, path: String, body: JsonElement? = null, more: Map<String, String> = emptyMap()): String =
+        renewing { ask(method, path, body, it, more) }
+    suspend fun upload(path: String, from: File, type: String) { renewing { read(Net.file("${site.accounts}/storage/v1/object/$path", headers(it) + mapOf("content-type" to type, "x-upsert" to "true"), from = from)) } }
+    suspend fun download(path: String, to: File) { renewing { read(Net.file("${site.accounts}/storage/v1/object/authenticated/$path", headers(it), to = to)) } }
+    private suspend fun renewing(what: suspend (String) -> String): String = try { what(token()) } catch (e: Refused) { if (e.status != 401) throw e; what(token(fresh = true)) }
+
+    private fun read(a: Answer): String {
         if (a.ok) return a.text
         val o = runCatching { json.parseToJsonElement(a.text).jsonObject }.getOrNull()
         fun of(name: String) = (o?.get(name) as? JsonPrimitive)?.contentOrNull
-        throw Refused(of("msg") ?: of("message") ?: of("error_description") ?: "answered ${a.status}", a.status, of("error_code") ?: of("code")?.takeIf { it.toIntOrNull() == null } ?: of("error"), a.retryAfter)
+        throw Refused(of("msg") ?: of("message") ?: of("error_description") ?: "answered ${a.status}", a.status, of("error_code") ?: of("code")?.takeIf { it.length == 5 || it.toIntOrNull() == null } ?: of("error"), a.retryAfter)
     }
 
     /** What signing in answers with. Null when there is no session in it: the email is to be confirmed first. */

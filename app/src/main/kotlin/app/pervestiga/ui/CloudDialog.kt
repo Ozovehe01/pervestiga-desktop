@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,13 +79,7 @@ fun CloudDialog(desk: Desk, language: String, code: String, gpu: Boolean, onRun:
                 }
                 Text("The cell’s code is sent to Pervestiga. It can’t open the files in this note’s folder.", style = Type.xs, color = t.muted)
                 val ask = desk.settings.askCloud
-                Row(
-                    Modifier.padding(top = 14.dp).toggleable(!ask, interactionSource = null, indication = null, role = Role.Checkbox) { off -> desk.set { it.copy(askCloud = !off) } },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.size(16.dp).background(if (ask) t.bg else t.fg, CutSm).border(1.dp, if (ask) t.faint else t.fg, CutSm), contentAlignment = Alignment.Center) { if (!ask) BjIcon(Icons.Check, tint = t.bg, size = 12.dp) }
-                    Text("Don’t ask again", style = Type.sm, color = t.fg)
-                }
+                Tick("Don’t ask again", !ask, Modifier.padding(top = 14.dp)) { off -> desk.set { it.copy(askCloud = !off) } }
             }
         },
         confirmButton = { TextBtn("Run in cloud", { onRun(next); onClose() }, strong = true, enabled = plan?.ok != false) },

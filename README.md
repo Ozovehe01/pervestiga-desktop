@@ -18,6 +18,9 @@ goes online for two things: Python and the packages you install, and, when it st
 A cell can also run in the cloud, on a GPU or in R, Julia, C, C++, Fortran or MATLAB. For that you sign in, and the cell's
 code is sent to Pervestiga. What it prints and makes comes back into the note's folder.
 
+A note can also sync with your Pervestiga account, to be the same on your other devices. Only the notes you choose are sent:
+their text, cells and results. The files in `data/` and the packages stay on your computer.
+
 ## Get it
 
 **[Download for Windows](https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows/Pervestiga-Setup.exe)**

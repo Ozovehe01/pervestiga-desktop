@@ -6,6 +6,9 @@ import app.pervestiga.core.StatusFailure
 import app.pervestiga.core.userText
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
@@ -42,6 +45,17 @@ object Net {
         headers.forEach(r::header)
         val a = http.sendAsync(r.build(), HttpResponse.BodyHandlers.ofString()).await()
         return Answer(a.statusCode(), a.body(), a.headers().firstValue("retry-after").orElse(null)?.toDoubleOrNull())
+    }
+
+    /** Sends [from] there, or brings what is there into [to]. */
+    suspend fun file(url: String, headers: Map<String, String>, from: File? = null, to: File? = null): Answer {
+        val r = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(120))
+        if (from != null) r.POST(HttpRequest.BodyPublishers.ofFile(from.toPath()))
+        headers.forEach(r::header)
+        // Whole or not at all: an answer that isn't the file is read as text.
+        val a = http.sendAsync(r.build(), HttpResponse.BodyHandlers.ofByteArray()).await()
+        if (to != null && a.statusCode() in 200..299) withContext(Dispatchers.IO) { to.parentFile.mkdirs(); to.writeBytes(a.body()) }
+        return Answer(a.statusCode(), if (to != null && a.statusCode() in 200..299) "" else a.body().decodeToString(), a.headers().firstValue("retry-after").orElse(null)?.toDoubleOrNull())
     }
 }
 
