@@ -4,6 +4,7 @@ import app.pervestiga.core.Cell
 import app.pervestiga.core.LastRun
 import app.pervestiga.core.Op
 import app.pervestiga.core.RunOutcome
+import app.pervestiga.core.ShellOutput
 import app.pervestiga.core.Tty
 import app.pervestiga.core.cellsOf
 import kotlinx.coroutines.delay
@@ -58,6 +59,50 @@ abstract class ComputerTest(private val computer: Computer) {
     private fun Shell.until(what: String, seconds: Int = 120, sees: (String) -> Boolean) = runBlocking {
         repeat(seconds * 10) { if (sees(text())) return@runBlocking; delay(100) }
         throw AssertionError("The terminal never showed $what:\n${text()}")
+    }
+
+    /** Until the command ends, or [sees]: all it printed, and how it ended. */
+    private suspend fun LocalMachine.watch(first: ShellOutput, sees: (String) -> Boolean = { false }): Pair<String, ShellOutput> {
+        var o = first
+        val text = StringBuilder(o.text)
+        repeat(120) { if (o.done == null && !sees(text.toString())) { o = poll(first.job, o.at, 1.0, null); text.append(o.text) } }
+        return text.toString() to o
+    }
+
+    /** What the Assistant runs: this system's own shell, in the note's folder, with the note's own Python. */
+    @Test fun theAssistantsCommandsRunHere() = runBlocking {
+        assertEquals(RunOutcome.Ok, run("print(1)").outcome) // the note has its Python
+        val folder = bench.library.folder(note)
+        val m = bench.assistants.of(note).note.machine
+        try {
+            val mark = m.mark("before")
+            val (said, first) = m.watch(m.run("cd data; echo \"é ✓\"; echo one > made.txt; exit 3", 60.0, null, mark, null, 0, null))
+            assertEquals(said, 3, first.done?.exit)
+            assertTrue(said, "é ✓" in said)
+            assertEquals(File(folder, "data").path, File(first.cwd).canonicalPath)
+            assertEquals(listOf("data/made.txt"), first.files?.map { it.path })
+            // The next one begins where that one ended.
+            val (where, second) = m.watch(m.run("python -c \"import os, sys; print(os.path.basename(os.getcwd()), sys.prefix)\"", 60.0, null, null, null, 0, null))
+            assertEquals(where, "data ${File(folder, ".venv").path}", where.trim())
+            assertEquals(where, 0, second.done?.exit)
+            m.undo(mark, listOf("data/made.txt"))
+            assertFalse(File(folder, "data/made.txt").exists())
+            // A command that doesn't exist says so.
+            val (none, bad) = m.watch(m.run("no-such-program-here", 60.0, null, null, null, 0, null))
+            assertTrue("$none ${bad.done}", "no-such-program-here" in none && bad.done?.exit != 0)
+            // One that asks something is typed to, in a terminal the user sees.
+            val asks = m.run("python -c \"print('Hello', input('Name? '))\"", 5.0, null, null, Tty(100, 30), 0, null)
+            val (asked, now) = m.watch(asks) { "Name?" in it }
+            assertTrue(asked, "Name?" in asked)
+            m.type(asks.job, "Ada\r")
+            val (greeted, end) = m.watch(m.poll(asks.job, now.at, 1.0, null))
+            assertTrue(greeted, "Hello Ada" in greeted)
+            assertEquals(0, end.done?.exit)
+            // Stopped: it ends, with what it started (the end of the test looks for what is left).
+            val long = m.run("python -c \"import time; print('on', flush=True); time.sleep(300)\"", 1.0, null, null, null, 0, null)
+            m.watch(long) { "on" in it }
+            assertEquals("stopped", m.stop(long.job).done?.why)
+        } finally { m.close() }
     }
 
     @Test fun cellsRunWithTheNotesOwnPython() {

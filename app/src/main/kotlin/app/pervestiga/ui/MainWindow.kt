@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ class MainWindow(private val desk: Desk) {
                 (desk.shown[p.id]?.takeIf { it in open } ?: open.lastOrNull())?.let { desk.show(p.id, it) } ?: desk.newShell(p.id)
             }
             e.key == Key.F && e.isShiftPressed -> runCatching { find.requestFocus() }
+            e.key == Key.A && e.isShiftPressed -> if (desk.page != null) { if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
             // In a terminal these are the program's.
             desk.typing || e.isShiftPressed -> return false
             e.key == Key.N -> desk.newNote(desk.page?.let { desk.library.data.value.notes[it.id]?.projectId })
@@ -79,7 +81,7 @@ class MainWindow(private val desk: Desk) {
                         desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
                         desk.told?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.told = null }, error = false) }
                         val page = desk.page
-                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Panes(page.id) { NotePane(desk, page, it.takesFiles(desk::bring)) } }
+                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Beside(page.id) { Panes(page.id) { NotePane(desk, page, it.takesFiles(desk::bring)) } } }
                     }
                 }
                 desk.cloudingAll?.let { n ->
@@ -88,6 +90,24 @@ class MainWindow(private val desk: Desk) {
                 SyncDialogs(desk)
                 desk.signingIn?.let { SignInScreen(desk.bench.account, it.why, desk::signedIn) }
             }
+        }
+    }
+
+    /** The Assistant has the window's own edge: the note keeps its terminal beside it, or under it where there is no room. */
+    @Composable
+    private fun Beside(noteId: String, note: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+        val shells by desk.bench.shells.all.collectAsState()
+        // A program of the Assistant's that can be typed to comes into view, and leaves the keys where they are.
+        val its = shells[noteId].orEmpty().lastOrNull { it.name != null }
+        LaunchedEffect(its) { if (its != null) { desk.shown = desk.shown + (noteId to its); desk.set { it.copy(terminal = true) } } }
+        if (!desk.settings.assistant) { note(); return@BoxWithConstraints }
+        val room = maxWidth.value
+        fun held(w: Float) = w.coerceIn(320f, maxOf(320f, minOf(720f, room - 380f)))
+        val wide = held(desk.settings.assistantWidth)
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { note() }
+            Splitter(true, { by -> desk.set { it.copy(assistantWidth = held(wide - by)) } }, {})
+            AssistantPane(desk, remember(noteId) { desk.bench.assistants.of(noteId) }, Modifier.width(wide.dp))
         }
     }
 

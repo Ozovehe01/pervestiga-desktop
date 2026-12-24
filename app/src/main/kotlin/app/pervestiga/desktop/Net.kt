@@ -3,6 +3,7 @@ package app.pervestiga.desktop
 import app.pervestiga.core.ErrorFacts
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.StatusFailure
+import app.pervestiga.core.safeName
 import app.pervestiga.core.userText
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,26 @@ object Net {
         val a = http.sendAsync(r.build(), HttpResponse.BodyHandlers.ofByteArray()).await()
         if (to != null && a.statusCode() in 200..299) withContext(Dispatchers.IO) { to.parentFile.mkdirs(); to.writeBytes(a.body()) }
         return Answer(a.statusCode(), if (to != null && a.statusCode() in 200..299) "" else a.body().decodeToString(), a.headers().firstValue("retry-after").orElse(null)?.toDoubleOrNull())
+    }
+
+    /** Brings a file of any size from a public address into the folder [into]; what it is called there. */
+    suspend fun download(address: String, name: String?, into: File): File {
+        val from = runCatching { URI(address.trim()) }.getOrNull()?.takeIf { it.scheme.equals("https", true) && !it.host.isNullOrEmpty() } ?: throw Notice("Give a public https address.")
+        suspend fun public(at: URI) = withContext(Dispatchers.IO) { if (runCatching { java.net.InetAddress.getAllByName(at.host) }.getOrDefault(emptyArray()).any { it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isAnyLocalAddress }) throw Notice("That address isn’t a public one.") }
+        public(from)
+        val part = withContext(Dispatchers.IO) { into.mkdirs(); File.createTempFile("getting", ".part", into) }
+        try {
+            val a = http.sendAsync(HttpRequest.newBuilder(from).timeout(Duration.ofHours(2)).build(), HttpResponse.BodyHandlers.ofFile(part.toPath())).await()
+            public(a.uri())
+            if (a.statusCode() !in 200..299) throw Notice("The address answered ${a.statusCode()}. Nothing was saved.")
+            val said = a.headers().firstValue("content-disposition").orElse(null)?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1) }
+            val called = safeName((name?.ifBlank { null } ?: said ?: from.path.orEmpty().trimEnd('/').substringAfterLast('/')).substringAfterLast('/').substringAfterLast('\\'), "data")
+            return withContext(Dispatchers.IO) {
+                val to = generateSequence(1) { it + 1 }.map { File(into, if (it == 1) called else "${called.substringBeforeLast('.')} $it" + called.substringAfterLast('.', "").let { e -> if (e.isEmpty()) "" else ".$e" }) }.first { !it.exists() }
+                java.nio.file.Files.move(part.toPath(), to.toPath())
+                to
+            }
+        } finally { part.delete() }
     }
 }
 

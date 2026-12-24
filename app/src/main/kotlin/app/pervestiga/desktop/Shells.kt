@@ -25,7 +25,13 @@ import java.util.concurrent.LinkedBlockingQueue
  * One terminal: the user's own shell, in the note's folder, with the note's Python in use. It is a terminal as any
  * other on the computer: every program works in it, with the sign-ins the user already has.
  */
-class Shell internal constructor(private val computer: Computer, private val environments: Environments, private val folder: File, private val work: File, val number: Int, size: Tty, private val scope: CoroutineScope) {
+class Shell internal constructor(private val computer: Computer, private val environments: Environments, private val folder: File, private val work: File, val number: Int, size: Tty, private val scope: CoroutineScope, /** One program of the Assistant's instead of the shell. */ private val program: Program? = null) {
+    /** A program to run in it: how it starts, where, what is told of its output, and what it is called. */
+    class Program(val start: ShellStart, val at: File, val name: String, val heard: (String) -> Unit)
+    /** What it is called when it isn't the user's shell. */
+    val name: String? get() = program?.name
+    /** How its program ended, once it has; null when it was closed. */
+    @Volatile var exit: Int? = null; private set
     /** What it shows. Held (synchronized) while it is read or written. */
     val screen = Screen(size.columns, size.lines)
     /** Goes up each time the screen has changed. */
@@ -52,7 +58,7 @@ class Shell internal constructor(private val computer: Computer, private val env
     private val keys = LinkedBlockingQueue<ByteArray>()
 
     /** The user has written in it. */
-    @Volatile var used = false; private set
+    @Volatile var used = program != null; private set
     /** The note's Python is made when the terminal is first written in, not for whoever only looks: the first line waits for it. */
     private val python = scope.async(Dispatchers.IO, CoroutineStart.LAZY) {
         try {
@@ -67,13 +73,13 @@ class Shell internal constructor(private val computer: Computer, private val env
         withTimeoutOrNull(500) { while (!sized && !closed) delay(10) }
         if (closed) return@launch end()
         try {
-            val start = computer.shell(environments.of(folder), work)
+            val start = program?.start ?: computer.shell(environments.of(folder), work)
             val env = HashMap(System.getenv())
             env.keys.removeAll { it == "PYTHONHOME" || it == "VIRTUAL_ENV" || (start.env.containsKey("PATH") && it.equals("PATH", true)) }
             env += mapOf("TERM" to "xterm-256color", "COLORTERM" to "truecolor", "TERM_PROGRAM" to "Pervestiga")
             env += start.env
             val at = size
-            val p = PtyProcessBuilder(start.command.toTypedArray()).setEnvironment(env).setDirectory(folder.path)
+            val p = PtyProcessBuilder(start.command.toTypedArray()).setEnvironment(env).setDirectory((program?.at ?: folder).path)
                 .setInitialColumns(at.columns).setInitialRows(at.lines).setUseWinConPty(true).start()
             process = p
             if (size != at) resize(size)
@@ -92,8 +98,9 @@ class Shell internal constructor(private val computer: Computer, private val env
             while (true) {
                 val n = try { out.read(part) } catch (_: java.io.IOException) { -1 } // how Linux says the shell has ended
                 if (n < 0) break
-                show(String(part, 0, n))
+                String(part, 0, n).let { show(it); program?.heard?.invoke(it) }
             }
+            if (program != null && !closed) exit = runCatching { p.waitFor() }.getOrNull()
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             wrong.value = "The terminal couldn’t be opened: ${e.message}"
         } finally { end() }
@@ -112,7 +119,7 @@ class Shell internal constructor(private val computer: Computer, private val env
 
     private fun send(text: String) { if (!over.value && text.isNotEmpty()) keys.put(text.toByteArray()) }
 
-    fun type(text: String) { used = true; python.start(); send(text) }
+    fun type(text: String) { used = true; if (program == null) python.start(); send(text) }
 
     /** Text from the clipboard: marked as pasted for a program that asks for that, so it isn't run line by line. */
     fun paste(text: String) {
@@ -133,7 +140,7 @@ class Shell internal constructor(private val computer: Computer, private val env
     }
 
     /** Whether a program is running in it, besides the shell. */
-    val busy: Boolean get() = process?.let { p -> runCatching { ProcessHandle.of(p.pid()).map { h -> h.children().anyMatch { it.isAlive } }.orElse(false) }.getOrDefault(false) } == true
+    val busy: Boolean get() = if (program != null) !over.value else process?.let { p -> runCatching { ProcessHandle.of(p.pid()).map { h -> h.children().anyMatch { it.isAlive } }.orElse(false) }.getOrDefault(false) } == true
 
     /** The program running in it, by its own name; null when the shell waits for a command. */
     val running: String? get() = process?.let { p ->
@@ -167,6 +174,14 @@ class Shells(private val computer: Computer, private val library: Library, priva
     fun new(noteId: String, size: Tty = Tty(80, 24)): Shell {
         val number = (open.value[noteId].orEmpty().maxOfOrNull { it.number } ?: 0) + 1
         val shell = Shell(computer, environments, library.folder(noteId), File(library.work(noteId), "shell-$number"), number, size, scope)
+        open.update { it + (noteId to it[noteId].orEmpty() + shell) }
+        shell.start()
+        return shell
+    }
+
+    /** Opens a terminal in which only [program] runs. */
+    fun run(noteId: String, program: Shell.Program, size: Tty): Shell {
+        val shell = Shell(computer, environments, library.folder(noteId), library.work(noteId), 0, size, scope, program)
         open.update { it + (noteId to it[noteId].orEmpty() + shell) }
         shell.start()
         return shell

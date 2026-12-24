@@ -12,11 +12,17 @@ Pervestiga/Project/Note/
   .venv/       the note's own Python
 ```
 
-Your notes stay on your computer, and a note is yours to copy, move, or keep in git. No account is needed. The app itself
-goes online for two things: Python and the packages you install, and, when it starts, to see whether there is a newer version.
+Your notes stay on your computer, and a note is yours to copy, move, or keep in git. No account is needed for notes, cells
+and the terminal. The app itself goes online for two things: Python and the packages you install, and, when it starts, to see
+whether there is a newer version.
 
 A cell can also run in the cloud, on a GPU or in R, Julia, C, C++, Fortran or MATLAB. For that you sign in, and the cell's
 code is sent to Pervestiga. What it prints and makes comes back into the note's folder.
+
+The Assistant works in the note's folder too: it writes cells and text, runs commands, and reads and changes files. It asks
+before it runs anything, until you say it needn't, and before it opens a file outside the folder. Undo puts back what it
+changed there. For that you sign in, and your request and what it reads of the note are sent to Pervestiga and to the AI
+provider that answers.
 
 A note can also sync with your Pervestiga account, to be the same on your other devices. Only the notes you choose are sent:
 their text, cells and results. The files in `data/` and the packages stay on your computer.

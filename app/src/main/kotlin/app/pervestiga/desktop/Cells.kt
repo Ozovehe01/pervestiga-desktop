@@ -83,13 +83,13 @@ class Cells(private val computer: Computer, private val library: Library, privat
 
     fun stop(cellId: String) { jobs[cellId]?.cancel() }
 
-    /** Starts a cell; one that is going is left to it. The job ends once the run is the cell's last. [away]: in the cloud, whatever the cell says. */
-    fun run(noteId: String, cellId: String, away: Boolean = false): Job = synchronized(jobs) {
+    /** Starts a cell; one that is going is left to it. The job ends once the run is the cell's last. [away]: in the cloud, whatever the cell says. [gpuOk]: the Assistant starts it, and whether the user agreed to a GPU. */
+    fun run(noteId: String, cellId: String, away: Boolean = false, gpuOk: Boolean? = null): Job = synchronized(jobs) {
         jobs[cellId]?.takeIf { it.isActive } ?: scope.launch {
             try {
                 refused.update { it - cellId }
                 val cell = library.data.value.cells[cellId]
-                if (cell != null && (away || inCloud(cell.language, cell.content))) carryAway(noteId, cellId) else carryOut(noteId, cellId)
+                if (cell != null && (away || inCloud(cell.language, cell.content))) carryAway(noteId, cellId, gpuOk) else carryOut(noteId, cellId)
             } finally { withContext(NonCancellable) { running.update { it - cellId } } }
         }.also { jobs[cellId] = it }
     }
@@ -178,7 +178,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
     /** The app closes: what runs here ends, what runs in the cloud goes on. */
     fun close() { closing = true; whole.values.forEach { it.cancel() }; jobs.values.forEach { it.cancel() } }
 
-    private suspend fun carryAway(noteId: String, cellId: String) {
+    private suspend fun carryAway(noteId: String, cellId: String, gpuOk: Boolean?) {
         now(cellId) { Going("Starting in the cloud", System.currentTimeMillis(), cloud = true) }
         try {
             library.inStep(noteId)
@@ -186,7 +186,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
             if (readPlace(cell.language, cell.content).kind == PlaceKind.Own) throw FriendlyException("Running on your own Hugging Face account isn’t in this app yet. Choose another machine under Run in cloud.")
             // Once asked for, it is known here before anything else can end this.
             val (run, a) = withContext(NonCancellable) {
-                val r = cloud.start(cell.language, cell.content)
+                val r = cloud.start(cell.language, cell.content, gpuOk)
                 r to Away(r.id, noteId, cell.content, System.currentTimeMillis()).also { a -> away { it + (cellId to a) } }
             }
             watch(noteId, cellId, a, run)

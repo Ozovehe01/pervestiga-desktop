@@ -25,6 +25,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         else if (busy(id) || shells.all.value[id].orEmpty().any { it.used }) false
         else away(listOf(id)) { library.place(id, project) }
     }
+    val assistants = Assistants(this)
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
     /** Notes whose folders are on their way to another name or place: no terminal is opened in them meanwhile. */
@@ -34,7 +35,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     private val later = ConcurrentHashMap.newKeySet<String>()
 
     /** Something of this note's is going on in its folder: a program in a terminal, a cell. */
-    fun busy(noteId: String): Boolean = shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
+    fun busy(noteId: String): Boolean = assistants.busy(noteId) || shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
     val busy: Boolean get() = library.data.value.notes.keys.any(::busy)
 
     /** Leaves the folder alone (a folder that a program is in can't be moved on Windows) while [then] does something with it. */
@@ -69,13 +70,14 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
 
     // Each says what went wrong; null: done.
     suspend fun move(noteId: String, project: String?): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.place(noteId, project) }) null else stuck
-    suspend fun delete(noteId: String): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.remove(noteId, computer::trash) }) { sync.deleted(listOf(noteId)); null } else stuck
+    suspend fun delete(noteId: String): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.remove(noteId, computer::trash) }) { assistants.gone(noteId); sync.deleted(listOf(noteId)); null } else stuck
     suspend fun renameProject(id: String, name: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.renameProject(id, name) }) null else stuck }
-    suspend fun deleteProject(id: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.removeProject(id, computer::trash) }) { sync.deleted(n); null } else stuck }
+    suspend fun deleteProject(id: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.removeProject(id, computer::trash) }) { n.forEach(assistants::gone); sync.deleted(n); null } else stuck }
     private fun notesIn(project: String) = library.data.value.notes.values.filter { it.projectId == project }.map { it.id }
 
     /** The app closes: what runs ends, and folders that waited get their names. */
     suspend fun end() {
+        assistants.leave()
         cells.close()
         shells.closeAll()
         sync.end()

@@ -157,6 +157,17 @@ private fun Bar(desk: Desk, page: Page, block: MarkdownBlockState, runnable: Boo
         Text(if (page.saved) "Saved" else "Saving…", style = Type.xs, color = t.faint, maxLines = 1)
         if (round != null) FilledBtn("Stop · ${round.first} of ${round.second}", { desk.bench.cells.stopAll(page.id) }, variant = ButtonVariant.Neutral, small = true, icon = Icons.Stop)
         else FilledBtn("Run all", { desk.runAll() }, variant = ButtonVariant.Soft, small = true, icon = Icons.Play, enabled = runnable && !running)
+        if (!desk.settings.assistant) AssistantOpener(desk, page.id)
+    }
+}
+
+/** Opens the Assistant. While it is closed: whether it works, or waits for an answer. */
+@Composable
+private fun AssistantOpener(desk: Desk, noteId: String) {
+    val a = remember(noteId) { desk.bench.assistants.of(noteId) }
+    Named("Assistant  Ctrl Shift A") {
+        if (a.asking != null) FilledBtn("Assistant asks", { desk.assistant() }, small = true, icon = Icons.Chat)
+        else FilledBtn(if (a.working) "Assistant works" else "Assistant", { desk.assistant() }, small = true, variant = ButtonVariant.Neutral, icon = Icons.Chat)
     }
 }
 

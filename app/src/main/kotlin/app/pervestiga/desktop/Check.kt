@@ -29,11 +29,18 @@ internal fun check(computer: Computer, to: File): Int {
             repeat(300) { if ("one-two" !in screen()) delay(100) }
             said.appendLine("Terminal: ${shell.problem.value.orEmpty()}\n${screen()}")
             bench.shells.closeAll()
+            val machine = bench.assistants.of(note).note.machine
+            var ran = machine.run("cd data; echo \"three-é\"", 30.0, null, null, null, 0, null)
+            val told = StringBuilder(ran.text)
+            repeat(30) { if (ran.done == null) { ran = machine.poll(ran.job, ran.at, 1.0, null); told.append(ran.text) } }
+            machine.close()
+            val commands = ran.done?.exit == 0 && "three-é" in told && File(ran.cwd).name == "data"
+            said.appendLine("Assistant's command (${computer.shellName}): ${ran.done} in ${ran.cwd}\n$told")
             val sealed = String(computer.unsealed(computer.sealed("one two".toByteArray()))) == "one two"
             // Signed in or not, our server is there to be asked; without a connection there is nothing to tell.
             val reached = runCatching { Net.ask("GET", Site.ours.web + "/api/usage").status }.getOrElse { if (it is java.io.IOException) 401 else throw it } == 401
             said.appendLine("Sign-in: ${if (sealed) "sealed" else "not sealed"}, ${if (reached) "asked for" else "not asked for"}")
-            run.outcome == RunOutcome.Ok && sealed && reached && "one-two" in screen()
+            run.outcome == RunOutcome.Ok && commands && sealed && reached && "one-two" in screen()
         }
     } catch (e: Throwable) {
         said.appendLine(e.stackTraceToString())

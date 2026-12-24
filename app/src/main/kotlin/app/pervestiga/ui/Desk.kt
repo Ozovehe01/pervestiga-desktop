@@ -57,9 +57,35 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     /** Does what needs the account: at once, or once the user has signed in. Whoever turns back is left where they were. */
     fun withAccount(why: String, then: () -> Unit) { if (bench.account.who.value?.name != null) then() else signingIn = SigningIn(why, then) }
     fun signedIn(yes: Boolean) { val s = signingIn; signingIn = null; if (yes) { bench.cells.resume(); s?.then?.invoke() } }
-    fun signOut() = tried { bench.account.signOut() }
+    fun signOut() = tried { bench.assistants.leave(); bench.account.signOut() }
 
-    init { set { it } }
+    /** The box of the Assistant is to have the keys. */
+    var asking by mutableStateOf(false)
+    /** Opens the Assistant beside the note. */
+    fun assistant() = withAccount(ASSISTANT) { set { it.copy(assistant = true) }; asking = true; page?.let { bench.assistants.of(it.id).resume() } }
+    fun stopCommand(a: app.pervestiga.desktop.Assistant, job: String) = tried { a.note.machine.stop(job) }
+    /** Opens the file with what the Assistant knows of this note in the system's own editor for it. */
+    fun memory(noteId: String) = tried {
+        val file = java.io.File(library.folder(noteId), app.pervestiga.desktop.MEMORY_FILE)
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            if (!file.exists()) file.writeText("# What the Assistant should know about this note\n\n")
+            try { java.awt.Desktop.getDesktop().open(file) } catch (_: Exception) { bench.computer.reveal(file) }
+        }
+    }
+    /** What the Assistant proposed for another note goes in it, once. */
+    suspend fun apply(p: app.pervestiga.core.NoteProposal): String {
+        val other = library.data.value.notes[p.noteId] ?: throw IllegalStateException("That note is gone.")
+        if (p.text.trim() in other.notes) return "already"
+        val text = app.pervestiga.core.placeNoteText(other.notes, app.pervestiga.core.NoteWrite(p.text, p.after)).first
+        library.change(app.pervestiga.core.Op.PatchNote(p.noteId, kotlinx.serialization.json.JsonObject(mapOf("notes" to kotlinx.serialization.json.JsonPrimitive(text)))))
+        library.inStep(p.noteId)
+        return "applied"
+    }
+
+    init {
+        set { it }
+        bench.assistants.typed = { id -> kotlinx.coroutines.withContext(ui.coroutineContext) { page?.takeIf { it.id == id }?.write() } }
+    }
 
     fun open(id: String) {
         if (page?.id == id || id !in library.data.value.notes) return
@@ -67,6 +93,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         told = null
         page = Page(id, library)
         set { it.copy(note = id) }
+        if (bench.account.who.value?.name != null) bench.assistants.of(id).resume()
     }
 
     /** The open note is put away: what was written is in its folder, and a terminal that was only looked at ends. */
@@ -173,7 +200,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun show(noteId: String, shell: Shell) { shown = shown + (noteId to shell); into = shell }
     fun closeShell(noteId: String, shell: Shell) {
         val all = bench.shells.all.value[noteId].orEmpty()
-        if (all.size == 1) quiet = quiet + noteId
+        if (all.size == 1 && shell.name == null) quiet = quiet + noteId
         if (shown[noteId] == shell) shown = all.getOrNull(all.indexOf(shell).let { if (it > 0) it - 1 else 1 })?.let { shown + (noteId to it) } ?: (shown - noteId)
         bench.scope.launch { bench.close(noteId, shell) }
     }
@@ -195,7 +222,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun syncAll() = withAccount(SYNC) { syncList = true }
     fun unsync(noteId: String, delete: Boolean) = tried { bench.sync.off(noteId, delete) }
 
-    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val SYNC = "Sign in to sync notes with your account." }
+    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account." }
 
     /** The window closes. */
     suspend fun end() {

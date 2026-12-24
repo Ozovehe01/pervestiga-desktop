@@ -60,6 +60,10 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
 
     /** What each note's page has to say of its folder: a version put in kept/, a file too long to show. */
     val said = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    fun say(noteId: String, line: String) = said.update { s -> s + (noteId to (s[noteId].orEmpty() + line).distinct()) }
+    /** How many times something other than the app has changed the note's own files (note.md, cells/). */
+    fun outside(noteId: String): Int = outside[noteId] ?: 0
+    private val outside = ConcurrentHashMap<String, Int>()
     fun dismiss(noteId: String) = said.update { it - noteId }
 
     private fun part(noteId: String) = File(own, "notes/$noteId")
@@ -69,6 +73,8 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     fun run(noteId: String, cellId: String, runId: String) = File(part(noteId), "runs/$cellId/$runId")
     /** The folder with a kept run's files (SavedOutputs.dir). */
     fun made(noteId: String, dir: String) = File(part(noteId), "runs/$dir")
+    /** What the app keeps of a note beside its folder. */
+    fun kept(noteId: String) = part(noteId)
     /** What a note's terminals and cells need as they start. */
     fun work(noteId: String) = File(part(noteId), "work").apply { mkdirs() }
 
@@ -175,6 +181,7 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
             val again = try {
                 val step = book(noteId).look(note, state.value.cellsOf(noteId), now().toString(), { UUID.randomUUID().toString() })
                 step.changes.forEach(::change)
+                if (step.changes.isNotEmpty()) outside.merge(noteId, 1, Int::plus)
                 step.finish()
                 if (step.said.isNotEmpty()) said.update { s -> s + (noteId to (s[noteId].orEmpty() + step.said).distinct()) }
                 then(book(noteId))

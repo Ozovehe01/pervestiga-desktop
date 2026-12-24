@@ -16,6 +16,9 @@ data class Settings(
     val across: Float = 0.42f,
     val down: Float = 0.38f,
     val terminal: Boolean = true,
+    /** The Assistant is open beside the note, and how wide. */
+    val assistant: Boolean = false,
+    val assistantWidth: Float = 400f,
     val width: Float = 1360f,
     val height: Float = 860f,
     val x: Float? = null,

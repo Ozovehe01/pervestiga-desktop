@@ -1,10 +1,21 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.AgentReply
+import app.pervestiga.core.AgentRequest
 import app.pervestiga.core.BackgroundRun
+import app.pervestiga.core.DatasetFind
+import app.pervestiga.core.FoundData
+import app.pervestiga.core.FoundModel
+import app.pervestiga.core.FoundModels
+import app.pervestiga.core.FoundRef
 import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.PaperFind
 import app.pervestiga.core.RunPlan
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -12,16 +23,21 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.net.URLEncoder
 
 /** Our own server's word for why not, to be shown as it is. [after]: seconds until it may be asked again. */
 class Notice(message: String, val after: Double? = null) : FriendlyException(message)
+
+/** What the account has used of its AI requests. */
+@Serializable
+data class Usage(@SerialName("ai_own_24h") val used: Int = 0, @SerialName("ai_per_day") val perDay: Int = 100, @SerialName("ai_extra_per_day") val extra: Int? = null) { val most get() = maxOf(perDay, extra ?: 0) }
 
 /** What Pervestiga's cloud does for whoever is signed in. */
 class Cloud(private val account: Account, private val site: Site = Site.ours) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun <T> ask(method: String, path: String, body: JsonObject?, of: KSerializer<T>): T {
-        suspend fun once(fresh: Boolean) = Net.ask(method, site.web + path, mapOf("authorization" to "Bearer ${account.token(fresh)}", "cache-control" to "no-store"), body?.toString(), 310)
+    private suspend fun <T> ask(method: String, path: String, body: JsonElement?, of: KSerializer<T>, headers: Map<String, String> = emptyMap()): T {
+        suspend fun once(fresh: Boolean) = Net.ask(method, site.web + path, headers + mapOf("authorization" to "Bearer ${account.token(fresh)}", "cache-control" to "no-store"), body?.toString(), 310)
         val a = once(false).let { if (it.status == 401) once(true) else it }
         if (a.ok) return json.decodeFromString(of, a.text)
         val o = runCatching { json.parseToJsonElement(a.text).jsonObject }.getOrNull()
@@ -36,9 +52,36 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
 
     /** The machine this code would get, how long it may take and what it counts as. Nothing starts. */
     suspend fun plan(language: String, code: String): RunPlan = ask("POST", "/api/runs/plan", cell(language, code), RunPlan.serializer())
-    suspend fun start(language: String, code: String): BackgroundRun = ask("POST", "/api/runs", cell(language, code), BackgroundRun.serializer())
+    /** [gpuOk]: the Assistant starts it, and whether the user agreed to a GPU. */
+    suspend fun start(language: String, code: String, gpuOk: Boolean? = null): BackgroundRun =
+        ask("POST", "/api/runs", JsonObject(cell(language, code) + if (gpuOk == null) emptyMap() else mapOf("agent" to buildJsonObject { put("gpuOk", gpuOk) })), BackgroundRun.serializer())
     /** The run as it is now; null: it is no longer there. */
     suspend fun run(id: String): BackgroundRun? = try { ask("GET", "/api/runs/$id", null, BackgroundRun.serializer()) } catch (e: Refused) { if (e.status == 404) null else throw e }
     suspend fun forget(id: String) = account.forgetRun(id)
     suspend fun stop(id: String): BackgroundRun = ask("DELETE", "/api/runs/$id", null, BackgroundRun.serializer())
+
+    // ---------------------------------------------------------------- the Assistant
+
+    private val steps = Json(json) { explicitNulls = false; encodeDefaults = true }
+    /** One step of the Assistant's, on the model the user chose. */
+    suspend fun step(request: AgentRequest, model: String): AgentReply = ask("POST", "/api/agent", steps.encodeToJsonElement(AgentRequest.serializer(), request), AgentReply.serializer(), mapOf("x-pervestiga-model" to model))
+    suspend fun usage(): Usage = ask("GET", "/api/usage", null, Usage.serializer())
+
+    private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+    suspend fun papers(words: String, since: Int?): PaperFind = ask("GET", "/api/papers/search?q=${q(words)}" + (since?.let { "&since=$it" } ?: ""), null, PaperFind.serializer())
+    suspend fun models(words: String, task: String?): List<FoundModel> = ask("GET", "/api/lab/models?q=${q(words)}" + (task?.let { "&task=${q(it)}" } ?: ""), null, FoundModels.serializer()).models
+
+    @Serializable private data class Dataset(val source: String, val id: String, val title: String, val detail: String = "")
+    @Serializable private data class Datasets(val results: List<Dataset> = emptyList(), val missed: List<String> = emptyList())
+    @Serializable private data class DataFile(val name: String, val size: Long = 0, val url: String)
+    @Serializable private data class DataFiles(val files: List<DataFile> = emptyList())
+    private val sources = mapOf("hf" to "Hugging Face", "zenodo" to "Zenodo", "openml" to "OpenML", "dataverse" to "Harvard Dataverse", "figshare" to "figshare")
+    /** Datasets for these words, or the files of one that was found ("zenodo:123"). */
+    suspend fun datasets(words: String): DatasetFind {
+        val of = words.trim()
+        if (of.substringBefore(':') in sources && of.substringAfter(':', "").isNotBlank())
+            return DatasetFind.Files(of, ask("GET", "/api/data/search?source=${of.substringBefore(':')}&id=${q(of.substringAfter(':').trim())}", null, DataFiles.serializer()).files.map { FoundData(it.name, it.url, it.size) })
+        val r = ask("GET", "/api/data/search?q=${q(of)}", null, Datasets.serializer())
+        return DatasetFind.Datasets(r.results.map { FoundRef("${it.source}:${it.id}", it.title, sources[it.source] ?: it.source, it.detail) }, r.missed.map { sources[it] ?: it })
+    }
 }

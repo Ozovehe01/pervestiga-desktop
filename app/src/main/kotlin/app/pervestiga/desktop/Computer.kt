@@ -29,6 +29,19 @@ interface Computer {
     /** The user's own shell. [environment] is the note's Python environment, to be in use when it is ready to type in; [work]: a folder for what the shell reads as it starts. */
     fun shell(environment: File?, work: File): ShellStart
 
+    /** What the system is called, and the shell the Assistant's commands are written for. */
+    val system: String get() = System.getProperty("os.name")
+    val shellName: String get() = File(sh).name
+
+    /**
+     * One command of the Assistant's, in a process of its own. [work]: a folder for it alone, in which "folder" says
+     * afterwards where the command ended. [typed]: it runs in a terminal, and can be typed to.
+     */
+    fun command(text: String, work: File, typed: Boolean = false): ShellStart {
+        val script = File(work, "command").apply { writeText("trap 'pwd > \"\$PV_END\"' EXIT\n$text\n") }
+        return ShellStart(listOf(sh, script.path), mapOf("PV_END" to File(work, "folder").path))
+    }
+
     /** What only this user may read, on the disk: sealed so that nobody else, and no copy of the file elsewhere, can open it, where the system can. */
     fun sealed(bytes: ByteArray): ByteArray = bytes
     fun unsealed(bytes: ByteArray): ByteArray = bytes
@@ -48,6 +61,8 @@ interface Computer {
     /** Puts a folder where the user can still take it back from. False when it can't be put there. */
     fun trash(file: File): Boolean = runCatching { java.awt.Desktop.getDesktop().moveToTrash(file) }.getOrDefault(false)
 }
+
+private val sh = listOf("/bin/bash", "/usr/bin/bash").firstOrNull { File(it).canExecute() } ?: "/bin/sh"
 
 /** A folder on the way to a program, before the ones that are there. */
 internal fun Computer.pathWith(environment: File?): String =
