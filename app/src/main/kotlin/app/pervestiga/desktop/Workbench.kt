@@ -12,12 +12,13 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /** Everything the app is made of on one computer, without a window. */
-class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
+class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), site: Site = Site.ours) {
     val library = Library(computer.notes, computer.own)
     val environments = Environments(computer, program(computer, "uv"))
-    val cells = Cells(computer, library, environments, computer.own, scope)
+    val account = Account(File(computer.own, "account"), computer, site) { address -> java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
+    val cloud = Cloud(account, site)
+    val cells = Cells(computer, library, environments, cloud, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
-    val account = Account(File(computer.own, "account"), computer) { address -> java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
     /** Notes whose folders are on their way to another name or place: no terminal is opened in them meanwhile. */
@@ -26,8 +27,8 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     /** Notes with a new title whose folder is in use under the old one. */
     private val later = ConcurrentHashMap.newKeySet<String>()
 
-    /** Something of this note's is going on: a program in a terminal, a cell. */
-    fun busy(noteId: String): Boolean = shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { it.id in cells.going.value }
+    /** Something of this note's is going on in its folder: a program in a terminal, a cell. */
+    fun busy(noteId: String): Boolean = shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
     val busy: Boolean get() = library.data.value.notes.keys.any(::busy)
 
     /** Leaves the folder alone (a folder that a program is in can't be moved on Windows) while [then] does something with it. */
@@ -69,7 +70,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
 
     /** The app closes: what runs ends, and folders that waited get their names. */
     suspend fun end() {
-        library.data.value.notes.keys.forEach(cells::stopAll)
+        cells.close()
         shells.closeAll()
         for (id in later) away(listOf(id)) { library.place(id) }
     }

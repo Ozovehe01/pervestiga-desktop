@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +38,11 @@ import app.pervestiga.core.CellNoteSide
 import app.pervestiga.core.CellState
 import app.pervestiga.core.EdgeState
 import app.pervestiga.core.NoteIndexItem
+import app.pervestiga.core.Place
 import app.pervestiga.core.RunOutcome
+import app.pervestiga.core.readPlace
+import app.pervestiga.core.runsOnServer
+import app.pervestiga.core.writePlace
 import app.pervestiga.core.cellState
 import app.pervestiga.core.cellsOf
 import app.pervestiga.core.codeHash
@@ -72,6 +78,8 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
         stale -> EdgeState.Stale
         else -> when (cellState(cell.content, last)) { CellState.Ok -> EdgeState.Ok; CellState.Failed -> EdgeState.Failed; else -> EdgeState.None }
     }
+    val inCloud = remember(c.language, c.code.text) { desk.bench.cells.inCloud(c.language, c.code.text) }
+    val refusals by desk.bench.cells.refusals.collectAsState()
     Column(Modifier.fillMaxWidth().padding(top = 26.dp).cellEdge(edge)) {
         Box(formats(c.before)) { CellNote(c.before, CellNoteSide.Before, cell.filename, index, false, notes, desk::open) }
         CellHeader(index + 1, cell.filename, language = {
@@ -81,11 +89,14 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
             }
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (inCloud) Text(listOfNotNull("Cloud", readPlace(c.language, c.code.text).gpu).joinToString(" · "), style = beside, color = t.faint)
                 if (going != null) FilledBtn("Stop", { desk.bench.cells.stop(cell.id) }, variant = ButtonVariant.Neutral, small = true, icon = Icons.Stop)
                 else if (runs) Named("Run  Ctrl Enter") { FilledBtn("Run", { desk.run(cell.id) }, small = true, icon = Icons.Play) }
                 Box {
                     IconBtn(Icons.More, "Cell options", { menu = true })
                     Menu(menu, { menu = false }) {
+                        if (runsOnServer(c.language)) MenuRow("Run in cloud…", { menu = false; desk.toCloud(cell.id) }, enabled = going == null && c.code.text.isNotBlank())
+                        if (inCloud && c.language == "python") MenuRow("Run on this computer", { menu = false; desk.runAs(cell.id, writePlace(c.language, c.code.text, Place()), false) }, enabled = going == null)
                         MenuRow("Find and replace", { menu = false; finding = !finding }, "Ctrl F")
                         MenuRow("Copy code", { menu = false; clipboard.setText(AnnotatedString(c.code.text)) })
                         MenuRow("Add cell above", { menu = false; onGo(page.add(index - 1)) })
@@ -114,6 +125,7 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
                 onRunShortcut = { if (going == null && runs) desk.run(cell.id) },
             )
         } }
+        if (going == null) refusals[cell.id]?.let { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { desk.bench.cells.read(cell.id) }) }
         if (going != null) RunOutput(going.printed, going.status + since(going.since), true, null)
         else if (last != null) {
             val (chunks, result) = remember(last) { fromLastRun(last) }
@@ -124,12 +136,21 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
             }
             last.logged?.let { LoggedValues(it) }
             val given = remember(last, c.language) { if (last.outcome == RunOutcome.Error && c.language == "python") commandsFor(cell.content, last.errorLine.orEmpty()) else null }
+            // The code asks for a graphics card that isn't here.
+            if (last.outcome == RunOutcome.Error && last.where != "server" && !stale && NO_GPU.containsMatchIn(last.errorLine.orEmpty())) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("This cell needs a GPU.", style = Type.sm, color = t.muted)
+                TextBtn("Run in cloud", { desk.toCloud(cell.id, gpu = true) }, strong = true)
+            }
             if (given != null && !stale) { val run = LocalRunInTerminal.current; TextBtn("Run in Terminal", { run(given) }, strong = true) }
         }
         Box(formats(c.after)) { CellNote(c.after, CellNoteSide.After, cell.filename, index, false, notes, desk::open) }
     }
+    if (desk.clouding == cell.id) CloudDialog(desk, c.language, c.code.text, desk.needsGpu, { desk.runAs(cell.id, it, true) }) { desk.clouding = null }
     if (removing) ConfirmDialog("Its code, notes and results go.", "Remove cell ${index + 1}?", "Remove") { removing = false; if (it) page.remove(cell.id) }
 }
+
+/** What Python’s libraries say where there is no card, or none they can use. */
+private val NO_GPU = Regex("CUDA|NVIDIA driver|libcu\\w+\\.so", RegexOption.IGNORE_CASE)
 
 /** What of a result's files opens best by itself. */
 private val SHOWN = listOf("png", "svg", "csv", "mp4", "gif", "pdf")

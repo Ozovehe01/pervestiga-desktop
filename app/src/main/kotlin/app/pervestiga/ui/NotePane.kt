@@ -156,7 +156,7 @@ private fun Bar(desk: Desk, page: Page, block: MarkdownBlockState, runnable: Boo
         }
         Text(if (page.saved) "Saved" else "Saving…", style = Type.xs, color = t.faint, maxLines = 1)
         if (round != null) FilledBtn("Stop · ${round.first} of ${round.second}", { desk.bench.cells.stopAll(page.id) }, variant = ButtonVariant.Neutral, small = true, icon = Icons.Stop)
-        else FilledBtn("Run all", desk::runAll, variant = ButtonVariant.Soft, small = true, icon = Icons.Play, enabled = runnable && !running)
+        else FilledBtn("Run all", { desk.runAll() }, variant = ButtonVariant.Soft, small = true, icon = Icons.Play, enabled = runnable && !running)
     }
 }
 

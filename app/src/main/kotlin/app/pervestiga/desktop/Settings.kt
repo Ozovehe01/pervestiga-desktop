@@ -23,6 +23,8 @@ data class Settings(
     val large: Boolean = false,
     /** Projects that are folded in the list. */
     val folded: Set<String> = emptySet(),
+    /** The user is asked before a cell runs in the cloud. */
+    val askCloud: Boolean = true,
 )
 
 class SettingsFile(private val file: File) {

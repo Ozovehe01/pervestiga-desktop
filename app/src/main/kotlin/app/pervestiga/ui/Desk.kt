@@ -3,6 +3,7 @@ package app.pervestiga.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.pervestiga.core.cellsOf
 import app.pervestiga.core.displayTitle
 import app.pervestiga.core.index
 import app.pervestiga.desktop.Page
@@ -54,7 +55,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     /** Does what needs the account: at once, or once the user has signed in. Whoever turns back is left where they were. */
     fun withAccount(why: String, then: () -> Unit) { if (bench.account.who.value?.name != null) then() else signingIn = SigningIn(why, then) }
-    fun signedIn(yes: Boolean) { val s = signingIn; signingIn = null; if (yes) s?.then?.invoke() }
+    fun signedIn(yes: Boolean) { val s = signingIn; signingIn = null; if (yes) { bench.cells.resume(); s?.then?.invoke() } }
     fun signOut() = tried { bench.account.signOut() }
 
     init { set { it } }
@@ -81,6 +82,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     suspend fun begin() {
         ui.launch { newer = bench.computer.release?.newer() }
         library.open()
+        bench.cells.resume()
         val d = library.data.value
         (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
     }
@@ -132,8 +134,38 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         told = if (names.size == 1) "${names[0]} is in this note’s data folder. In a cell, it is “data/${names[0]}”." else "${names.joinToString(", ")} are in this note’s data folder."
     }
 
-    fun run(cellId: String) { val p = page ?: return; p.write(); bench.cells.run(p.id, cellId) }
-    fun runAll() { val p = page ?: return; p.write(); bench.cells.runAll(p.id) }
+    /** The cell the user is asked about: whether it is to run in the cloud, and on what. */
+    var clouding by mutableStateOf<String?>(null)
+    var needsGpu = false; private set
+    /** How many of the note's cells would run in the cloud, while the user is asked about all of them. */
+    var cloudingAll by mutableStateOf<Int?>(null)
+
+    fun run(cellId: String) {
+        val p = page ?: return
+        p.write()
+        val cell = library.data.value.cells[cellId] ?: return
+        val c = p.cell(cell)
+        if (!bench.cells.inCloud(c.language, c.code.text)) bench.cells.run(p.id, cellId)
+        else if (settings.askCloud) toCloud(cellId)
+        else withAccount(CLOUD) { bench.cells.run(p.id, cellId, away = true) }
+    }
+    /** Offers the cloud for this cell. */
+    fun toCloud(cellId: String, gpu: Boolean = false) { page?.write(); withAccount(CLOUD) { needsGpu = gpu; clouding = cellId } }
+    /** What was chosen is in the cell, and it runs: in the cloud, or here again. */
+    fun runAs(cellId: String, code: String, away: Boolean) {
+        val p = page ?: return
+        val c = p.cell(library.data.value.cells[cellId] ?: return)
+        if (code != c.code.text) { c.code.replaceAll(code); c.edited() }
+        p.write()
+        bench.cells.run(p.id, cellId, away)
+    }
+    fun runAll(asked: Boolean = false) {
+        val p = page ?: return
+        p.write()
+        val away = library.data.value.cellsOf(p.id).count { p.cell(it).let { c -> c.code.text.isNotBlank() && bench.cells.inCloud(c.language, c.code.text) } }
+        if (away == 0) bench.cells.runAll(p.id)
+        else withAccount(CLOUD) { if (asked || !settings.askCloud) bench.cells.runAll(p.id) else cloudingAll = away }
+    }
 
     fun newShell(noteId: String): Shell = bench.shells.new(noteId).also { s -> quiet = quiet - noteId; show(noteId, s) }
     fun show(noteId: String, shell: Shell) { shown = shown + (noteId to shell); into = shell }
@@ -151,6 +183,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         show(id, shell)
         commands.trim().lines().forEach { shell.type(it + "\r") }
     }
+
+    private companion object { const val CLOUD = "Sign in to run cells in the cloud." }
 
     /** The window closes. */
     suspend fun end() {

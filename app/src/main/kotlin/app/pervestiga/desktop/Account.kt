@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -180,6 +181,9 @@ class Account(private val file: File, private val computer: Computer, private va
         }
         if (came == null) throw FriendlyException(DIDNT_FINISH)
     }
+
+    /** What a run in the cloud ended with is on this computer now: our copy of it goes. */
+    suspend fun forgetRun(id: String) { ask("PATCH", "/rest/v1/server_runs?id=eq.$id", buildJsonObject { put("result", JsonNull) }, token()) }
 
     /** Signs out on this computer. The notes stay as they are. */
     suspend fun signOut() {
