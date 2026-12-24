@@ -116,7 +116,20 @@ class GitHubTest {
         assertNull(again.login.value); assertNull(gitHub().login.value)
     }
 
-    @Test fun whatIsThereIsNeverWrittenOver() {
+    @Test fun whatIsThereIsNeverWrittenOver() = together()
+
+    /** With git as it is set on most Windows computers, files come in as they are on GitHub all the same. */
+    @Test fun lineEndingsStayAsTheyAre() {
+        Git.init().setDirectory(folder).setInitialBranch("main").call().use { it.repository.config.apply { setString("core", null, "autocrlf", "true"); save() } }
+        together()
+        // A file git itself wrote with Windows' endings isn't a change; and the setting is still the user's.
+        folder.write("README.md", "# Loss\r\n"); File(folder, "data/my.key").delete(); folder.write("note.md", "theirs\ntwo\nthree\nfour\nFIVE\n")
+        gitHub().saves()
+        assertEquals("# Loss\n", there()["README.md"])
+        Git.open(folder).use { assertEquals("true", it.repository.config.getString("core", null, "autocrlf")); assertEquals("origin", it.repository.config.getString("branch", "main", "remote")) }
+    }
+
+    private fun together() {
         val g = gitHub(); runBlocking { g.connect("good") }
         // A repository with work in it, and a folder that was never saved.
         make("ada/loss")

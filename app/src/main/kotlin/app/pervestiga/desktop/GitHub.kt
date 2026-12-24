@@ -196,6 +196,9 @@ class GitHub(private val file: File, private val computer: Computer, private val
             val left = leaveOut(folder, r)
             val origin = r.config.getString("remote", "origin", "url")
             if (origin == null) r.config.apply { setString("remote", "origin", "url", url); setString("remote", "origin", "fetch", "+refs/heads/*:refs/remotes/origin/*"); save() }
+            // git on Windows is often set to give files Windows' line endings as it writes them. What comes in here is as it is
+            // on GitHub, to the byte; what goes there is as that setting has it. Only for this save: the setting stays.
+            if (r.config.getString("core", null, "autocrlf").equals("true", ignoreCase = true)) r.config.setString("core", null, "autocrlf", "input")
             // Another origin is the user's own, and stays.
             val ours = origin == null || repoName(origin.removePrefix("$home/")).equals(repo, ignoreCase = true)
 
@@ -245,7 +248,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
             if (ours) {
                 // As git itself leaves it: the branch knows where it goes.
                 r.updateRef("refs/remotes/origin/$here").apply { setNewObjectId(r.resolve(Constants.HEAD)) }.forceUpdate()
-                if (r.config.getString("branch", here, "remote") == null) r.config.apply { setString("branch", here, "remote", "origin"); setString("branch", here, "merge", Constants.R_HEADS + here); save() }
+                Git.open(folder).use { g -> g.repository.config.apply { if (getString("branch", here, "remote") == null) { setString("branch", here, "remote", "origin"); setString("branch", here, "merge", Constants.R_HEADS + here); save() } } }
             }
             return left
         }
