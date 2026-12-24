@@ -16,8 +16,22 @@ function Picture($name) {
     $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $i.Save((Join-Path $To "$name.png")); $g.Dispose(); $i.Dispose()
 }
+# Two keys together as a hand presses them: the first is held while the second goes down and up. SendKeys sends all of it in the
+# same instant; once a Ctrl V sent that way came to the app as a plain v.
+Add-Type -Name Hand -Namespace Look -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern uint MapVirtualKey(uint key, uint kind);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr w, System.Text.StringBuilder s, int max);
+public static void Key(byte key, bool up) { keybd_event(key, (byte)MapVirtualKey(key, 0), up ? 2u : 0u, System.UIntPtr.Zero); System.Threading.Thread.Sleep(40); }
+public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
+'@
+function Hold([byte]$first, [byte]$second, $rest = 400) {
+    [Look.Hand]::Key($first, $false); [Look.Hand]::Key($second, $false); [Look.Hand]::Key($second, $true); [Look.Hand]::Key($first, $true)
+    Start-Sleep -Milliseconds $rest
+}
 function Press($k, $rest = 400) { $keys.SendKeys($k); Start-Sleep -Milliseconds $rest }
-function Paste($text) { Set-Clipboard -Value $text; Start-Sleep -Milliseconds 300; Press "^v" 600 }
+function Paste($text) { Set-Clipboard -Value $text; Start-Sleep -Milliseconds 300; Write-Host "Pasting in: $([Look.Hand]::Front())"; Hold 0x11 0x56 600 }
 function Open-App {
     $p = Start-Process $App -PassThru
     foreach ($n in 1..60) { Start-Sleep 1; if ($keys.AppActivate("Pervestiga")) { break } }
@@ -48,8 +62,9 @@ plt.ylabel("rust, mg"); plt.legend(); plt.show()
 open("results/ran.txt", "w").write("yes")
 '@
 Press "^{ENTER}" 1500
-Picture "2-running"
 $note = Join-Path $notes "Does salt speed up rust"
+if (-not (Wait-For "The code was pasted" 20 { (Get-Content "$note\cells\cell-1.py" -Raw -ErrorAction SilentlyContinue) -match "matplotlib" })) { $bad++ }
+Picture "2-running"
 if (-not (Wait-For "The cell ran" 240 { Test-Path "$note\results\ran.txt" })) { $bad++ }
 Start-Sleep 4
 Picture "3-ran"
