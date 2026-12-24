@@ -38,7 +38,7 @@ class LibraryTest {
         lib.add(a, "train.py", "print(1)")
         assertEquals("print(1)\n", File(root, "Steel/Annealing/cells/train.py").readText())
         assertEquals("# Annealing\n", File(root, "Steel/Annealing 2/note.md").readText())
-        assertEquals("# What: if?\n", File(root, "What- if-/note.md").readText())
+        assertEquals("# What: if?\n", File(root, "What- if/note.md").readText())
         assertTrue(File(root, "Steel/Annealing/data").isDirectory)
         assertEquals(File(root, "Steel/Annealing 2"), lib.folder(b))
         // The app closed and opened again: the same notes and cells.

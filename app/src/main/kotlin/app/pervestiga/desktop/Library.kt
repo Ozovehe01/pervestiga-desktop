@@ -195,11 +195,15 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     /** Whether the file at [path] in the note's folder is one the app put there. */
     fun ours(noteId: String, path: String) = book(noteId).kept(noteId, path)
 
-    /** A folder of that name in [parent] that isn't there yet. */
-    private fun free(parent: File, name: String): File {
+    /** A folder of that name in [parent] that isn't there yet, or is [own], for which only the case of a letter is to change. */
+    private fun free(parent: File, name: String, own: File? = null): File {
         val base = safeName(name, "Untitled")
-        return generateSequence(1) { it + 1 }.map { File(parent, if (it == 1) base else "$base $it") }.first { !it.exists() }
+        return generateSequence(1) { it + 1 }.map { File(parent, if (it == 1) base else "$base $it") }.first { !it.exists() || it.sameAs(own) }
     }
+    private fun File.sameAs(other: File?) = other != null && runCatching { Files.isSameFile(toPath(), other.toPath()) }.getOrDefault(false)
+
+    private fun moveFolder(from: File, to: File): Boolean =
+        if (to.sameAs(from)) from.renameTo(to) else try { Files.move(from.toPath(), to.toPath()); true } catch (_: IOException) { false }
 
     /** A new note, with its folder. Its id. */
     suspend fun create(title: String, project: String? = null): String = finding.withLock {
@@ -233,8 +237,8 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
                 val from = folder(noteId)
                 val parent = if (project == null) root else File(root, project)
                 if (from.parentFile == parent && named(from.name, note.title)) return@withContext true
-                val to = free(parent, note.title)
-                try { Files.move(from.toPath(), to.toPath()) } catch (_: IOException) { return@withContext false }
+                val to = free(parent, note.title, from)
+                if (!moveFolder(from, to)) return@withContext false
                 places[noteId] = to.relativeTo(root).invariantSeparatorsPath
                 state.update { d -> d.copy(notes = d.notes + (noteId to d.notes.getValue(noteId).copy(projectId = project))) }
                 save(noteId)
@@ -242,6 +246,44 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
             }
         }
     }
+
+    /** Puts a note's cells in this order. */
+    fun arrange(cells: List<String>) = state.update { d -> d.copy(cells = d.cells + cells.mapIndexedNotNull { i, id -> d.cells[id]?.let { id to it.copy(position = i) } }) }
+
+    /** Whether the note's folder has its title's name. */
+    fun inPlace(noteId: String): Boolean = state.value.notes[noteId]?.let { named(folder(noteId).name, it.title) } ?: true
+
+    /** Takes a note's folder away with [trash]. What the app knows of it is kept, in case the user takes it back. */
+    suspend fun remove(noteId: String, trash: (File) -> Boolean): Boolean {
+        inStep(noteId)
+        return finding.withLock { locks.getOrPut(noteId) { Mutex() }.withLock { withContext(Dispatchers.IO) { folder(noteId).let { !it.exists() || trash(it) } } } }.also { look() }
+    }
+
+    suspend fun removeProject(id: String, trash: (File) -> Boolean): Boolean {
+        state.value.notes.values.filter { it.projectId == id }.forEach { inStep(it.id) }
+        return finding.withLock { withContext(Dispatchers.IO) { File(root, id).let { !it.exists() || trash(it) } } }.also { look() }
+    }
+
+    /** Gives a project's folder another name. False when it can't be moved now. */
+    suspend fun renameProject(id: String, name: String): Boolean = finding.withLock {
+        withContext(Dispatchers.IO) {
+            if (safeName(name, "Untitled") == id) return@withContext true
+            val to = free(root, name, File(root, id))
+            if (!moveFolder(File(root, id), to)) return@withContext false
+            for ((note, path) in places) if (path.startsWith("$id/")) places[note] = to.name + path.removePrefix(id)
+            state.update { d ->
+                d.copy(
+                    projects = d.projects.map { if (it.id == id) Project(to.name, to.name) else it }.sortedBy { it.name.lowercase() },
+                    notes = d.notes.mapValues { (_, n) -> if (n.projectId == id) n.copy(projectId = to.name) else n },
+                )
+            }
+            state.value.notes.values.filter { it.projectId == to.name }.forEach { save(it.id) }
+            true
+        }
+    }
+
+    /** Pins a note at the top of the list, or lets it go. */
+    fun pin(noteId: String, on: Boolean) { change(Op.PatchNote(noteId, JsonObject(mapOf("pinned_at" to JsonPrimitive(if (on) now().toString() else null))))); save(noteId) }
 
     /** Changes the title, in the note and in its file. */
     fun rename(noteId: String, title: String) = change(Op.PatchNote(noteId, JsonObject(mapOf("title" to JsonPrimitive(title)))))

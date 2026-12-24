@@ -29,7 +29,7 @@ class Environments(private val computer: Computer, private val uv: File) {
             val mark = File(of(note), MARK)
             if (!python(note).exists()) {
                 if (!able) throw NoPython("Python isn’t set up: a part of Pervestiga is missing. Install it again.")
-                say("Setting up Python for this note (first time only)")
+                say(SETTING_UP)
                 val made = uv(note, say, "venv", "--no-project", "--allow-existing", "--relocatable", "--python", VERSIONS, NAME)
                 if (made.first != 0 || !python(note).exists()) throw NoPython("Python couldn’t be set up. " + made.second.ifEmpty { "Check the internet connection and try again." })
                 mark.writeText(of(note).path)
@@ -39,7 +39,7 @@ class Environments(private val computer: Computer, private val uv: File) {
                 val (at, tools) = mark.readText().split("\n").let { it[0] to (it.getOrNull(1) == TOOLS) }
                 if (at != of(note).path) { moved(note, at); mark.writeText(of(note).path + if (tools) "\n$TOOLS" else "") }
                 if (!tools && able && note.path !in without) {
-                    say("Setting up Python for this note (first time only)")
+                    say(SETTING_UP)
                     // pip, for !pip install; IPython, Jupyter's own engine, for a cell's ! and % lines.
                     if (uv(note, say, "pip", "install", "--python", python(note).path, "pip", "ipython").first == 0) mark.writeText(of(note).path + "\n$TOOLS") else without += note.path
                 }
@@ -57,7 +57,7 @@ class Environments(private val computer: Computer, private val uv: File) {
         try {
             run.inputStream.bufferedReader().forEachLine { line ->
                 said += line
-                if (line.startsWith("Downloading")) say(line)
+                if (line.startsWith("Downloading ")) say("$SETTING_UP · ${line.removePrefix("Downloading ")}")
             }
             return run.waitFor() to said.filter { it.isNotBlank() }.takeLast(4).joinToString("\n") { it.trim() }
         } finally {
@@ -80,6 +80,7 @@ class Environments(private val computer: Computer, private val uv: File) {
     companion object {
         const val NAME = ".venv"
         private const val MARK = "pervestiga"
+        private const val SETTING_UP = "Setting up Python for this note"
         private const val TOOLS = "ready"
         /** Those that what people install is made for. */
         private const val VERSIONS = ">=3.10,<3.15"

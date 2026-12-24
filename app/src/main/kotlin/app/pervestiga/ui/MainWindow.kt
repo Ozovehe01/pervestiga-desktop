@@ -1,0 +1,116 @@
+package app.pervestiga.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.awtEventOrNull
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+
+/** Everything in the window: the notes, the open one, and its terminal. */
+class MainWindow(private val desk: Desk) {
+    private val find = FocusRequester()
+    private val terminal = FocusRequester()
+
+    /** Keys that work wherever the cursor is. */
+    fun key(e: KeyEvent): Boolean {
+        // The letter that goes with a shortcut isn't written anywhere.
+        e.awtEventOrNull?.let { k -> if (k.id == java.awt.event.KeyEvent.KEY_TYPED && k.isControlDown && !k.isAltDown && !k.isAltGraphDown) return true }
+        if (e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
+        when {
+            e.key == Key.Grave -> desk.page?.let { p ->
+                if (desk.typing) return@let runCatching { p.body.focus.requestFocus() }
+                desk.set { it.copy(terminal = true) }
+                val open = desk.bench.shells.all.value[p.id].orEmpty()
+                (desk.shown[p.id]?.takeIf { it in open } ?: open.lastOrNull())?.let { desk.show(p.id, it) } ?: desk.newShell(p.id)
+            }
+            e.key == Key.F && e.isShiftPressed -> runCatching { find.requestFocus() }
+            // In a terminal these are the program's.
+            desk.typing || e.isShiftPressed -> return false
+            e.key == Key.N -> desk.newNote(desk.page?.let { desk.library.data.value.notes[it.id]?.projectId })
+            else -> return false
+        }
+        return true
+    }
+
+    @Composable
+    fun Content() = PervestigaTheme {
+        CompositionLocalProvider(LocalTap provides 32.dp) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(t.bg)) {
+                val room = maxWidth.value
+                Row(Modifier.fillMaxSize()) {
+                    val side = desk.settings.sidebar.coerceIn(190f, maxOf(190f, room * 0.4f))
+                    Sidebar(desk, find, Modifier.width(side.dp))
+                    Splitter(true, { by -> desk.set { it.copy(sidebar = (side + by).coerceIn(190f, maxOf(190f, room * 0.4f))) } }, {})
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
+                        val page = desk.page
+                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Panes(page.id) { NotePane(desk, page, it) } }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Panes(noteId: String, note: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+        val s = desk.settings
+        // Beside each other as long as both can be read.
+        val across = s.beside && maxWidth >= 760.dp
+        val room = if (across) maxWidth.value else maxHeight.value
+        val least = if (across) 340f else 120f
+        val rest = if (across) 400f else 200f
+        fun held(part: Float) = (room * part).coerceIn(least, maxOf(least, room - rest))
+        val size = held(if (across) s.across else s.down)
+        fun move(by: Float) = desk.set { (held((size - by) / room) / room).let { p -> if (across) it.copy(across = p) else it.copy(down = p) } }
+        if (!s.terminal) Column(Modifier.fillMaxSize()) { note(Modifier.weight(1f)); FoldedTerminal(desk, noteId) }
+        else if (across) Row(Modifier.fillMaxSize()) {
+            note(Modifier.weight(1f))
+            Splitter(true, ::move, {})
+            TerminalPane(desk, noteId, terminal, Modifier.width(size.dp), ::key)
+        } else Column(Modifier.fillMaxSize()) {
+            note(Modifier.weight(1f))
+            Splitter(false, ::move, {})
+            TerminalPane(desk, noteId, terminal, Modifier.height(size.dp), ::key)
+        }
+    }
+
+    /** Before there is a note. */
+    @Composable
+    private fun Nothing() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 440.dp).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Run the experiment. Keep what happened.", style = Type.title, color = t.fg)
+            Muted("Each note is a folder on this computer. Its cells, its terminal and any other program work in it.")
+            Text(desk.library.root.path, style = headerMono, color = t.faint)
+            FilledBtn("New note", { desk.newNote() }, Modifier.padding(top = 6.dp), icon = Icons.Plus)
+        }
+    }
+}

@@ -31,6 +31,12 @@ interface Computer {
 
     /** Shows a file or a folder in the system's own file manager. */
     fun reveal(file: File)
+
+    /** What the system calls the place deleted files go to. */
+    val bin: String get() = "Trash"
+
+    /** Puts a folder where the user can still take it back from. False when it can't be put there. */
+    fun trash(file: File): Boolean = runCatching { java.awt.Desktop.getDesktop().moveToTrash(file) }.getOrDefault(false)
 }
 
 /** A folder on the way to a program, before the ones that are there. */

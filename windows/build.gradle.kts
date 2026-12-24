@@ -35,6 +35,7 @@ compose.desktop.application {
         @Suppress("UNCHECKED_CAST")
         appResourcesRootDir.set(extra["resources"] as Provider<Directory>)
         windows {
+            iconFile = file("pervestiga.ico")
             perUserInstall = true
             menu = true
             shortcut = true

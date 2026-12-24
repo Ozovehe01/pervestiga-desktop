@@ -8,11 +8,16 @@ import com.pty4j.PtyProcessBuilder
 import com.pty4j.WinSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -38,24 +43,31 @@ class Shell internal constructor(private val computer: Computer, private val env
     private val wrong = MutableStateFlow<String?>(null)
 
     @Volatile private var size = size
+    /** Its view has said how large it is. */
+    @Volatile var sized = false; private set
     @Volatile private var process: PtyProcess? = null
     @Volatile private var closed = false
     private val answers = TerminalAnswers()
     /** What is typed, in its order; also what is typed before the shell is there. */
     private val keys = LinkedBlockingQueue<ByteArray>()
 
-    internal fun start() = scope.launch(Dispatchers.IO) {
-        val environment = try {
+    /** The user has written in it. */
+    @Volatile var used = false; private set
+    /** The note's Python is made when the terminal is first written in, not for whoever only looks: the first line waits for it. */
+    private val python = scope.async(Dispatchers.IO, CoroutineStart.LAZY) {
+        try {
             environments.make(folder) { doing.value = it }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            // A terminal without the note's Python is still a terminal.
-            wrong.value = e.message
-            null
-        }
-        doing.value = null
+            wrong.value = e.message // a terminal without the note's Python is still a terminal
+        } finally { doing.value = null }
+    }
+
+    internal fun start() = scope.launch(Dispatchers.IO) {
+        // Its view knows how large it is in a moment; what a shell writes for another size has to be written again.
+        withTimeoutOrNull(500) { while (!sized && !closed) delay(10) }
         if (closed) return@launch end()
         try {
-            val start = computer.shell(environment, work)
+            val start = computer.shell(environments.of(folder), work)
             val env = HashMap(System.getenv())
             env.keys.removeAll { it == "PYTHONHOME" || it == "VIRTUAL_ENV" || (start.env.containsKey("PATH") && it.equals("PATH", true)) }
             env += mapOf("TERM" to "xterm-256color", "COLORTERM" to "truecolor", "TERM_PROGRAM" to "Pervestiga")
@@ -66,7 +78,15 @@ class Shell internal constructor(private val computer: Computer, private val env
             process = p
             if (size != at) resize(size)
             if (closed) p.destroy()
-            Thread { runCatching { while (true) { val b = keys.take(); if (b.isEmpty()) break; p.outputStream.write(b); if (keys.isEmpty()) p.outputStream.flush() } } }.apply { isDaemon = true; start() }
+            Thread { runCatching { while (true) {
+                val b = keys.take()
+                if (b.isEmpty()) break
+                // What is typed is seen at once; the line itself goes when the note's Python is there.
+                val line = b.indexOf(ENTER).takeIf { it >= 0 && python.isActive } ?: 0
+                if (python.isActive && ENTER in b) { p.outputStream.write(b, 0, line); p.outputStream.flush(); runBlocking { python.await() } }
+                p.outputStream.write(b, line, b.size - line)
+                if (keys.isEmpty()) p.outputStream.flush()
+            } } }.apply { isDaemon = true; start() }
             val out = p.inputStream.reader()
             val part = CharArray(1 shl 16)
             while (true) {
@@ -79,18 +99,20 @@ class Shell internal constructor(private val computer: Computer, private val env
         } finally { end() }
     }
 
-    private fun end() { keys.put(ByteArray(0)); over.value = true }
+    private fun end() { keys.put(ByteArray(0)); python.cancel(); over.value = true }
 
     private fun show(text: String) {
         val said = synchronized(screen) {
             screen.feed(text)
             answers.to(text, size) + screen.replies.also { screen.replies = "" }
         }
-        if (said.isNotEmpty()) type(said)
+        if (said.isNotEmpty()) send(said)
         draws.update { it + 1 }
     }
 
-    fun type(text: String) { if (!over.value && text.isNotEmpty()) keys.put(text.toByteArray()) }
+    private fun send(text: String) { if (!over.value && text.isNotEmpty()) keys.put(text.toByteArray()) }
+
+    fun type(text: String) { used = true; python.start(); send(text) }
 
     /** Text from the clipboard: marked as pasted for a program that asks for that, so it isn't run line by line. */
     fun paste(text: String) {
@@ -102,6 +124,8 @@ class Shell internal constructor(private val computer: Computer, private val env
 
     fun resize(to: Tty) {
         if (to.columns < 2 || to.lines < 2) return
+        sized = true
+        if (to == size) return
         size = to
         synchronized(screen) { screen.resize(to.columns, to.lines) }
         process?.let { p -> runCatching { p.winSize = WinSize(to.columns, to.lines) } }
@@ -111,6 +135,11 @@ class Shell internal constructor(private val computer: Computer, private val env
     /** Whether a program is running in it, besides the shell. */
     val busy: Boolean get() = process?.let { p -> runCatching { ProcessHandle.of(p.pid()).map { h -> h.children().anyMatch { it.isAlive } }.orElse(false) }.getOrDefault(false) } == true
 
+    /** The program running in it, by its own name; null when the shell waits for a command. */
+    val running: String? get() = process?.let { p ->
+        runCatching { ProcessHandle.of(p.pid()).flatMap { h -> h.children().filter { it.isAlive }.max(compareBy { it.info().startInstant().orElse(null) }) }.map { it.info().command().map { c -> File(c).name.removeSuffix(".exe") }.orElse("") }.orElse(null) }.getOrNull()
+    }
+
     /** Closes it, with what runs in it. */
     fun close() {
         closed = true
@@ -118,6 +147,8 @@ class Shell internal constructor(private val computer: Computer, private val env
         runCatching { ProcessHandle.of(p.pid()).ifPresent { h -> h.descendants().forEach { it.destroy() } } }
         runCatching { p.destroy() }
     }
+
+    private companion object { const val ENTER = '\r'.code.toByte() }
 }
 
 /** The terminals of the open notes. They go on while the app is open, whatever note the user is in. */
@@ -138,5 +169,6 @@ class Shells(private val computer: Computer, private val library: Library, priva
         open.update { m -> (m[noteId].orEmpty() - shell).let { if (it.isEmpty()) m - noteId else m + (noteId to it) } }
     }
 
+    fun closeAll(noteId: String) = open.value[noteId].orEmpty().forEach { close(noteId, it) }
     fun closeAll() { open.value.values.flatten().forEach { it.close() } }
 }

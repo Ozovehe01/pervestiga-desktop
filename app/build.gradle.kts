@@ -10,11 +10,18 @@ plugins {
 
 kotlin { jvmToolchain(17) }
 
+val shared = gradle.extra["shared"] as File
+
+// The look is the phone's too: what of it has nothing of Android in it is built from there. ui/Desktop.kt has a computer's side.
+sourceSets.main { kotlin.srcDir(shared.resolve("ui/src/main/kotlin")) }
+
 dependencies {
     api(project(":core"))
     api(desktop.compose.desktop)
     implementation(desktop.compose.material3)
     implementation(desktop.pty4j)
+    implementation(desktop.jlatexmath)
+    implementation(libs.markdown.m3)
     runtimeOnly(desktop.slf4j.nop)
     // The checks every system goes through, run by each one's own tests on that system.
     testFixturesApi(libs.junit)
@@ -24,9 +31,9 @@ dependencies {
     testImplementation(compose.desktop.currentOs)
 }
 
-// What runs a cell and keeps its figures and tables is the phone's own.
+// What runs a cell and keeps its figures and tables is the phone's own, and so are the letters.
 tasks.processResources {
-    val shared = gradle.extra["shared"] as File
+    into("font") { from(shared.resolve("app/src/main/res/font")) { include("*.ttf") } }
     into("python") { from(shared.resolve("app/src/main/python/pv_capture.py"), shared.resolve("engine/src/main/resources/linux/cell.py")) }
 }
 

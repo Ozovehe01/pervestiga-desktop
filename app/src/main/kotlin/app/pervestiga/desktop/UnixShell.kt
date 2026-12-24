@@ -24,7 +24,12 @@ class UnixShell(private val shell: String) {
     fun start(environment: File?, work: File, login: Boolean): ShellStart {
         work.mkdirs()
         val activate = environment?.let { File(it, "bin/activate") }
-        val use = if (activate == null) "" else ". ${quoted(activate.path)}\n"
+        // One that isn't made yet is in use from when it is.
+        val use = when {
+            activate == null -> ""
+            activate.isFile -> ". ${quoted(activate.path)}\n"
+            else -> "export VIRTUAL_ENV=${quoted(environment.path)} PATH=${quoted(activate.parent)}:\"\$PATH\"\n"
+        }
         return when (name) {
             "zsh" -> {
                 // zsh reads its files from one folder ($ZDOTDIR). This one's read the user's, wherever they keep them, then ours.
@@ -49,7 +54,7 @@ class UnixShell(private val shell: String) {
                 )
                 ShellStart(listOf(shell, "--rcfile", rc.path, "-i"))
             }
-            "fish" -> ShellStart(listOfNotNull(shell, "-l".takeIf { login }, "-i") + if (activate == null) emptyList() else listOf("-C", "source ${quoted(activate.path)}.fish"))
+            "fish" -> ShellStart(listOfNotNull(shell, "-l".takeIf { login }, "-i") + if (activate == null) emptyList() else listOf("-C", if (activate.isFile) "source ${quoted(activate.path)}.fish" else "set -gx VIRTUAL_ENV ${quoted(environment.path)}; set -gx PATH ${quoted(activate.parent)} \$PATH"))
             // Any other: it has the environment from the start, and what the user's settings then do is theirs.
             else -> ShellStart(listOf(shell, "-i"), if (environment == null) emptyMap() else mapOf("VIRTUAL_ENV" to environment.path, "PATH" to File(environment, "bin").path + ":" + (path() ?: System.getenv("PATH").orEmpty())))
         }

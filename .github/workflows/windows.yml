@@ -17,6 +17,15 @@ jobs:
           system: windows
           pack: packageExe
           app: windows/build/compose/binaries/main/app/Pervestiga/Pervestiga.exe
+      - name: Use it
+        shell: pwsh
+        run: windows/look.ps1 windows/build/compose/binaries/main/app/Pervestiga/Pervestiga.exe "$env:RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: pervestiga-windows

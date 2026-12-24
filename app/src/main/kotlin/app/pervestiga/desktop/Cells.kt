@@ -12,6 +12,7 @@ import app.pervestiga.core.RunResult
 import app.pervestiga.core.SavedOutputs
 import app.pervestiga.core.Stream
 import app.pervestiga.core.builtInPackages
+import app.pervestiga.core.cellsOf
 import app.pervestiga.core.checkManifest
 import app.pervestiga.core.cleanLogged
 import app.pervestiga.core.deviceError
@@ -72,6 +73,34 @@ class Cells(private val computer: Computer, private val library: Library, privat
         }.also { jobs[cellId] = it }
     }
 
+    /** The notes whose cells are being run one after the other: the one it is at, and how many there are. */
+    val rounds: StateFlow<Map<String, Pair<Int, Int>>> get() = round
+    private val round = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
+    private val whole = ConcurrentHashMap<String, Job>()
+
+    /** Whether a cell in this language runs here. */
+    fun runs(language: String) = language == "python"
+
+    /** Runs the note's cells from first to last, until one fails. */
+    fun runAll(noteId: String): Job = synchronized(whole) {
+        whole[noteId]?.takeIf { it.isActive } ?: scope.launch {
+            try {
+                val ids = library.data.value.cellsOf(noteId).filter { runs(it.language) }.map { it.id }
+                for ((i, id) in ids.withIndex()) {
+                    round.update { it + (noteId to (i + 1 to ids.size)) }
+                    run(noteId, id).join()
+                    if (library.data.value.cells[id]?.lastRun?.outcome != RunOutcome.Ok) break
+                }
+            } finally { round.update { it - noteId } }
+        }.also { whole[noteId] = it }
+    }
+
+    /** Stops every cell of the note. */
+    fun stopAll(noteId: String) {
+        whole[noteId]?.cancel()
+        library.data.value.cellsOf(noteId).forEach { stop(it.id) }
+    }
+
     private fun now(cellId: String, change: (Going) -> Going) = running.update { it + (cellId to change(it[cellId] ?: Going(""))) }
 
     private suspend fun carryOut(noteId: String, cellId: String) {
@@ -85,7 +114,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
             val printed = OutputBuffer { chunk -> now(cellId) { it.copy(printed = it.printed + chunk) } }
             val began = System.currentTimeMillis()
             val result = try {
-                if (cell.language != "python") throw NoPython("Only Python cells run on this computer so far. In the terminal you can run any language that is installed.")
+                if (!runs(cell.language)) throw NoPython("Only Python cells run on this computer so far. In the terminal you can run any language that is installed.")
                 val environment = environments.make(dir) { status -> now(cellId) { it.copy(status = status) } }
                 now(cellId) { it.copy(status = "Running", since = System.currentTimeMillis()) }
                 process(cell.content, dir, environment, out, printed)

@@ -1,7 +1,6 @@
 name: Linux
+# Started by hand only, while Windows is being built.
 on:
-  push:
-    paths: [linux/**, app/**, shared, gradle/**, "*.kts", gradle.properties, .github/actions/**, .github/workflows/linux.yml]
   workflow_dispatch:
 concurrency: { group: "linux-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }

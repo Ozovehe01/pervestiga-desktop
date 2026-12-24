@@ -12,6 +12,7 @@ object Windows : Computer {
     override val programs = "Scripts"
     override val python = "Scripts\\python.exe"
     override fun program(name: String) = "$name.exe"
+    override val bin = "Recycle Bin"
 
     /** PowerShell: the new one where it is installed, else the one Windows has. It takes PATH as it is given, so nothing has to be run first. */
     override fun shell(environment: File?, work: File): ShellStart {

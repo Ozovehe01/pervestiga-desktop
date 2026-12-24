@@ -6,6 +6,7 @@ pty4j = "0.13.12"
 [libraries]
 compose-desktop = { module = "org.jetbrains.compose.desktop:desktop", version.ref = "compose" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.9.0" }
+jlatexmath = { module = "org.scilab.forge:jlatexmath", version = "1.0.7" }
 jna = { module = "net.java.dev.jna:jna", version = "5.14.0" } # pty4j's own
 pty4j = { module = "org.jetbrains.pty4j:pty4j", version.ref = "pty4j" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version = "2.0.17" }

@@ -1,7 +1,6 @@
 name: Mac
+# Started by hand only, while Windows is being built.
 on:
-  push:
-    paths: [mac/**, app/**, shared, gradle/**, "*.kts", gradle.properties, .github/actions/**, .github/workflows/mac.yml]
   workflow_dispatch:
 concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }

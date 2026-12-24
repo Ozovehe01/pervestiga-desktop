@@ -1,0 +1,136 @@
+package app.pervestiga.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.pervestiga.core.displayTitle
+import app.pervestiga.core.index
+import app.pervestiga.desktop.Page
+import app.pervestiga.desktop.Settings
+import app.pervestiga.desktop.Shell
+import app.pervestiga.desktop.Workbench
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What the window shows, and what is done from it. [ui]: the window's own thread. */
+class Desk(val bench: Workbench, val ui: CoroutineScope) {
+    val library get() = bench.library
+
+    var settings by mutableStateOf(bench.settings.read()); private set
+    private var writing: Job? = null
+    fun set(change: (Settings) -> Settings) {
+        settings = change(settings)
+        ThemePref.current.value = ThemeChoice.entries.firstOrNull { it.name == settings.theme } ?: ThemeChoice.System
+        writing?.cancel()
+        writing = ui.launch { delay(400); bench.settings.write(settings) }
+    }
+
+    /** The open note. */
+    var page by mutableStateOf<Page?>(null); private set
+    /** What went wrong last, until it is read. */
+    var problem by mutableStateOf<String?>(null)
+    /** A new note's title is there to be written at once. */
+    var fresh by mutableStateOf<String?>(null)
+    /** The user closed this note's last terminal: none is opened by itself. */
+    var quiet by mutableStateOf<Set<String>>(emptySet())
+    /** The terminal the user went to: it has the keys as soon as it is there. */
+    var into by mutableStateOf<Shell?>(null)
+    /** The keys go to a terminal now. */
+    var typing = false
+    /** The terminal in view, for each note. */
+    var shown by mutableStateOf<Map<String, Shell>>(emptyMap())
+
+    init { set { it } }
+
+    fun open(id: String) {
+        if (page?.id == id || id !in library.data.value.notes) return
+        leave()
+        page = Page(id, library)
+        set { it.copy(note = id) }
+    }
+
+    /** The open note is put away: what was written is in its folder, and a terminal that was only looked at ends. */
+    private fun leave() {
+        val was = page ?: return
+        was.write()
+        page = null
+        val shells = bench.shells.all.value[was.id].orEmpty()
+        if (shells.none { it.used }) bench.shells.closeAll(was.id)
+        bench.scope.launch { library.inStep(was.id); bench.settle(was.id) }
+    }
+
+    /** The first look at the notes. */
+    suspend fun begin() {
+        library.open()
+        val d = library.data.value
+        (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
+    }
+
+    /** What came, went or moved in the notes' folder. */
+    suspend fun look() {
+        library.look()
+        val p = page ?: return
+        if (p.id !in library.data.value.notes) { page = null; bench.shells.closeAll(p.id); problem = "“${displayTitle(p.title)}” is no longer in the Pervestiga folder." }
+    }
+
+    private fun tried(what: suspend () -> Unit) = ui.launch {
+        try { what() } catch (e: java.io.IOException) { problem = e.message ?: "The folder couldn’t be made." }
+    }
+
+    fun newNote(project: String? = null) = tried {
+        page?.write()
+        val id = library.create("Untitled", project)
+        project?.let { p -> set { it.copy(folded = it.folded - p) } }
+        open(id)
+        fresh = id
+    }
+    fun newProject(name: String) = tried { library.createProject(name) }
+    fun rename(id: String, title: String) = tried { library.rename(id, title.trim()); library.inStep(id); bench.settle(id) }
+    /** The title was written: the folder gets its name. */
+    fun settle(p: Page) { p.write(); bench.scope.launch { library.inStep(p.id); bench.settle(p.id) } }
+    fun move(id: String, project: String?) = tried { problem = bench.move(id, project) }
+    fun renameProject(id: String, name: String) = tried { problem = bench.renameProject(id, name) }
+    fun delete(id: String) = tried {
+        if (page?.id == id) page?.write()
+        val open = page?.id == id
+        if (open) page = null
+        problem = bench.delete(id)
+        if (open) (if (problem == null) library.data.value.index().firstOrNull()?.id else id)?.let(::open)
+    }
+    fun deleteProject(id: String) = tried {
+        val open = page?.takeIf { p -> library.data.value.notes[p.id]?.projectId == id }?.also { it.write(); page = null }?.id
+        problem = bench.deleteProject(id)
+        if (open != null) (if (problem == null) library.data.value.index().firstOrNull()?.id else open)?.let(::open)
+    }
+
+    fun run(cellId: String) { val p = page ?: return; p.write(); bench.cells.run(p.id, cellId) }
+    fun runAll() { val p = page ?: return; p.write(); bench.cells.runAll(p.id) }
+
+    fun newShell(noteId: String): Shell = bench.shells.new(noteId).also { s -> quiet = quiet - noteId; show(noteId, s) }
+    fun show(noteId: String, shell: Shell) { shown = shown + (noteId to shell); into = shell }
+    fun closeShell(noteId: String, shell: Shell) {
+        val all = bench.shells.all.value[noteId].orEmpty()
+        if (all.size == 1) quiet = quiet + noteId
+        if (shown[noteId] == shell) shown = all.getOrNull(all.indexOf(shell).let { if (it > 0) it - 1 else 1 })?.let { shown + (noteId to it) } ?: (shown - noteId)
+        bench.scope.launch { bench.close(noteId, shell) }
+    }
+    /** Runs commands a cell was given by mistake where they belong: in a terminal that waits for one. */
+    fun inTerminal(commands: String) {
+        val id = page?.id ?: return
+        set { it.copy(terminal = true) }
+        val shell = bench.shells.all.value[id].orEmpty().let { all -> listOfNotNull(shown[id]?.takeIf { it in all }) + all }.firstOrNull { !it.busy && !it.ended.value } ?: newShell(id)
+        show(id, shell)
+        commands.trim().lines().forEach { shell.type(it + "\r") }
+    }
+
+    /** The window closes. */
+    suspend fun end() {
+        page?.write()
+        page?.let { library.inStep(it.id) }
+        writing?.cancel()
+        bench.settings.write(settings)
+        bench.end()
+    }
+}
