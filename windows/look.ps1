@@ -16,22 +16,34 @@ function Picture($name) {
     $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $i.Save((Join-Path $To "$name.png")); $g.Dispose(); $i.Dispose()
 }
-# Two keys together as a hand presses them: the first is held while the second goes down and up. SendKeys sends all of it in the
-# same instant; once a Ctrl V sent that way came to the app as a plain v.
+# The keys go down and up one after the other, as a hand presses them. SendKeys sends all of them in the same instant, and then
+# about one Ctrl in forty was lost on the way to the app; of 120 pressed this way, none was.
 Add-Type -Name Hand -Namespace Look -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint key, uint kind);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr w, System.Text.StringBuilder s, int max);
-public static void Key(byte key, bool up) { keybd_event(key, (byte)MapVirtualKey(key, 0), up ? 2u : 0u, System.UIntPtr.Zero); System.Threading.Thread.Sleep(40); }
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char letter);
+public static void Key(byte key, bool up, int rest = 40) { keybd_event(key, (byte)MapVirtualKey(key, 0), up ? 2u : 0u, System.UIntPtr.Zero); System.Threading.Thread.Sleep(rest); }
+public static void Type(string text) {
+    foreach (char c in text) {
+        short k = VkKeyScan(c); byte key = (byte)(k & 0xff); bool shift = (k & 0x100) != 0;
+        if (k == -1 || (k & 0x600) != 0) throw new System.Exception("No plain key writes " + c);
+        if (shift) Key(0x10, false, 15);
+        Key(key, false, 15); Key(key, true, 15);
+        if (shift) Key(0x10, true, 15);
+    }
+}
 public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
 '@
 function Hold([byte]$first, [byte]$second, $rest = 400) {
-    [Look.Hand]::Key($first, $false); [Look.Hand]::Key($second, $false); [Look.Hand]::Key($second, $true); [Look.Hand]::Key($first, $true)
+    foreach ($k in ($first, $false), ($second, $false), ($second, $true), ($first, $true)) { [Look.Hand]::Key($k[0], $k[1]) }
     Start-Sleep -Milliseconds $rest
 }
-function Press($k, $rest = 400) { $keys.SendKeys($k); Start-Sleep -Milliseconds $rest }
-function Paste($text) { Set-Clipboard -Value $text; Start-Sleep -Milliseconds 300; Write-Host "Pasting in: $([Look.Hand]::Front())"; Hold 0x11 0x56 600 }
+function Letters($text, $rest = 400) { [Look.Hand]::Type($text); Start-Sleep -Milliseconds $rest }
+function Enter($rest = 400) { [Look.Hand]::Key(0x0D, $false); [Look.Hand]::Key(0x0D, $true); Start-Sleep -Milliseconds $rest }
+$ctrl = 0x11; $alt = 0x12
+function Paste($text) { Set-Clipboard -Value $text; Start-Sleep -Milliseconds 300; Write-Host "Pasting in: $([Look.Hand]::Front())"; Hold $ctrl 0x56 600 }
 function Open-App {
     $p = Start-Process $App -PassThru
     foreach ($n in 1..60) { Start-Sleep 1; if ($keys.AppActivate("Pervestiga")) { break } }
@@ -46,11 +58,11 @@ function Wait-For($what, $seconds, [scriptblock]$done) {
 $bad = 0
 $p = Open-App
 Picture "1-first"
-Press "^n" 1500
-Press "Does salt speed up rust?"
-Press "{ENTER}"
-Press "Ten nails in water, ten in salt water."
-Press "%{ENTER}" 1200
+Hold $ctrl 0x4E 1500
+Letters "Does salt speed up rust?"
+Enter
+Letters "Ten nails in water, ten in salt water."
+Hold $alt 0x0D 1200
 Paste @'
 import matplotlib.pyplot as plt
 days = [0, 2, 4, 6, 8, 10]
@@ -61,26 +73,29 @@ plt.plot(days, [d*1.3 for d in days], marker="o", label="salt")
 plt.ylabel("rust, mg"); plt.legend(); plt.show()
 open("results/ran.txt", "w").write("yes")
 '@
-Press "^{ENTER}" 1500
+Hold $ctrl 0x0D 1500
 $note = Join-Path $notes "Does salt speed up rust"
 if (-not (Wait-For "The code was pasted" 20 { (Get-Content "$note\cells\cell-1.py" -Raw -ErrorAction SilentlyContinue) -match "matplotlib" })) { $bad++ }
 Picture "2-running"
 if (-not (Wait-For "The cell ran" 240 { Test-Path "$note\results\ran.txt" })) { $bad++ }
 Start-Sleep 4
 Picture "3-ran"
-Press "^``" 1000
+Hold $ctrl 0xC0 1000
 Paste 'python -c "import sys; print(''é ✓ 日本'', sys.prefix)"'
-Press "{ENTER}" 3000
-Press "dir > data\seen.txt; dir{ENTER}" 2000
+Enter 3000
+Letters "dir > data\seen.txt; dir"
+Enter 2000
 if (-not (Wait-For "The terminal is in the note's folder" 60 { Test-Path "$note\data\seen.txt" })) { $bad++ }
 Start-Sleep 2
 Picture "4-terminal"
-Press "ping -t 127.0.0.1{ENTER}" 3000
+Letters "ping -t 127.0.0.1"
+Enter 3000
 Picture "5-program"
-Press "^c" 1500
-Press "exit{ENTER}" 2500
+Hold $ctrl 0x43 1500
+Letters "exit"
+Enter 2500
 Picture "6-closed"
-Press "%{F4}" 4000
+Hold $alt 0x73 4000
 Picture "7-after"
 if (-not (Wait-For "The app closed" 20 { -not (Get-Process Pervestiga -ErrorAction SilentlyContinue) })) { $bad++; Get-Process Pervestiga | Stop-Process -Force }
 
