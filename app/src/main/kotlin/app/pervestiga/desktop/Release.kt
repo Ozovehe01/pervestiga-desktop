@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -8,8 +9,6 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /** Where a system's newest installer is, always under the same address, with its version and its checksum beside it. */
@@ -48,7 +47,7 @@ class Release(address: String, private val name: String) {
                 }
             }
             if (made.digest().joinToString("") { "%02x".format(it) } != sum) throw IOException("The installer isn't the one that was released.")
-            Files.move(coming.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            putInPlace(coming, to)
         } finally { coming.delete() }
         Unit
     }

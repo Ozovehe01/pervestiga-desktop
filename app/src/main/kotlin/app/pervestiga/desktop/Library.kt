@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.CELLS_DIR
 import app.pervestiga.core.Cell
 import app.pervestiga.core.DATA_DIR
@@ -30,7 +31,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -183,7 +183,7 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
         to.parentFile.mkdirs()
         val made = File.createTempFile("saving", null, to.parentFile)
         made.writeText(json.encodeToString(Kept.serializer(), Kept(places.getValue(noteId), note, d.cellsOf(noteId))))
-        Files.move(made.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        putInPlace(made, to)
     }
 
     /** Makes a change of the user's. The folder has it at the next [inStep]. */

@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.NOT_SAVED
 import app.pervestiga.core.repoName
@@ -101,7 +102,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
         val p = ProcessBuilder(git?.path ?: throw FriendlyException("git isn’t installed on this computer."), "credential", what)
             .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("GIT_TERMINAL_PROMPT" to "0", "GCM_GITHUB_AUTHMODES" to "browser", "GIT_ASKPASS" to "", "SSH_ASKPASS" to "", "PATH" to computer.path) }.start()
         try {
-            p.outputStream.use { it.write(asked.toByteArray()) }
+            try { p.outputStream.use { it.write(asked.toByteArray()) } } catch (_: IOException) { /* it ended without reading: what it says counts */ }
             runInterruptible { if (!p.waitFor(5, TimeUnit.MINUTES)) throw FriendlyException("Signing in took too long. Try again.") }
             p.inputStream.readBytes().decodeToString()
         } finally { p.descendants().forEach { it.destroy() }; p.destroy() }
@@ -116,7 +117,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
             else {
                 val part = File(file.path + ".part").apply { parentFile.mkdirs(); delete(); createNewFile(); setReadable(false, false); setReadable(true, true) }
                 part.writeBytes(computer.sealed(json.encodeToString(Kept.serializer(), k).encodeToByteArray()))
-                java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                putInPlace(part, file)
             }
         }
         name.value = k?.login

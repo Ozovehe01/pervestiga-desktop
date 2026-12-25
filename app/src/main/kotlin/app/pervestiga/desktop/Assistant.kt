@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +53,7 @@ private fun <T> File.keep(of: KSerializer<T>, value: T) = runCatching {
     parentFile.mkdirs()
     val part = File("$path.part")
     part.writeText(keptJson.encodeToString(of, value))
-    java.nio.file.Files.move(part.toPath(), toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    putInPlace(part, this)
 }
 
 /** The models that can answer, as the user reads them. */

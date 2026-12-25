@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.GITHUB_ASK
 import app.pervestiga.core.gitHubCode
@@ -39,7 +40,7 @@ class GitHubAsk(private val folder: File, private val computer: Computer) {
                     part.outputStream().use { z.copyTo(it) }
                 }
                 part.setExecutable(true)
-                java.nio.file.Files.move(part.toPath(), at.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                putInPlace(part, at)
             }
         } finally { zip.delete() }
         return at

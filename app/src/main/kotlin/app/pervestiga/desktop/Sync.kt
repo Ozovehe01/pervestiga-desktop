@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.Cell
 import app.pervestiga.core.Changes
 import app.pervestiga.core.FriendlyException
@@ -102,7 +103,7 @@ class Sync(
     private fun write(f: File, text: String) {
         own.mkdirs()
         val part = File.createTempFile("saving", null, own).apply { writeText(text) }
-        java.nio.file.Files.move(part.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        putInPlace(part, f)
     }
     private fun keep(id: String, k: Kept) { kept[id] = k; write(file(id), json.encodeToString(Kept.serializer(), k)) }
     private fun drop(id: String) { kept -= id; again -= id; file(id).delete(); states.update { it - id } }

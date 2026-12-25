@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.catchReturn
 import app.pervestiga.core.looksLikeEmail
@@ -63,7 +64,7 @@ class Account(private val file: File, private val computer: Computer, private va
             else {
                 val part = File(file.path + ".part").apply { parentFile.mkdirs(); delete(); createNewFile(); setReadable(false, false); setReadable(true, true) }
                 part.writeBytes(computer.sealed(json.encodeToString(Kept.serializer(), k).encodeToByteArray()))
-                java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                putInPlace(part, file)
             }
         }
         signedIn.value = k?.who

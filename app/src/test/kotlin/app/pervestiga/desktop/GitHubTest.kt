@@ -177,7 +177,7 @@ class GitHubTest {
             asks.delete()
             val bin = tmp.newFolder()
             File(bin, "gh").apply { writeText("#!/bin/sh\n[ \"$2\" = token ] && { cat \"\$GH_CONFIG_DIR/key\"; exit; }\necho '! First copy your one-time code: AB12-CD34' >&2\nsleep 1\necho good > \"\$GH_CONFIG_DIR/key\"\n"); setExecutable(true) }
-            if (password != null) File(bin, "git").apply { writeText("#!/bin/sh\necho \"$2\" >> '$asks'\ncat > /dev/null\n[ \"$2\" = fill ] && printf 'protocol=https\\nhost=github.com\\nusername=ada\\npassword=$password\\n'\nexit 0\n"); setExecutable(true) }
+            if (password != null) File(bin, "git").apply { writeText("#!/bin/sh\necho \"$2\" >> '$asks'\n/bin/cat > /dev/null\n[ \"$2\" = fill ] && printf 'protocol=https\\nhost=github.com\\nusername=ada\\npassword=$password\\n'\nexit 0\n"); setExecutable(true) }
             return GitHub(File(bin, "key"), object : Computer by computer { override val path get() = bin.path }, api, "x")
         }
         with("good").let { assertTrue(it.connects); runBlocking { it.connect {} }; assertEquals("ada", it.login.value); assertEquals(listOf("fill", "approve"), asks.readLines()) }
