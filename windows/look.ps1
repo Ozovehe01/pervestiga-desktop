@@ -34,6 +34,17 @@ public static void Type(string text) {
         if (shift) Key(0x10, true, 15);
     }
 }
+[StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr w, out Box b);
+[DllImport("user32.dll")] public static extern int MapWindowPoints(System.IntPtr from, System.IntPtr to, ref Box b, uint points);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, System.UIntPtr extra);
+public static Box Inside() { Box b; System.IntPtr w = GetForegroundWindow(); GetClientRect(w, out b); MapWindowPoints(w, System.IntPtr.Zero, ref b, 2); return b; }
+public static void Drag(int x, int y, int to) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero);
+    for (int i = 1; i <= 20; i++) { SetCursorPos(x + (to - x) * i / 20, y); System.Threading.Thread.Sleep(20); }
+    System.Threading.Thread.Sleep(200); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); System.Threading.Thread.Sleep(1200);
+}
 public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
 '@
 function Hold([byte]$first, [byte]$second, $rest = 400) {
@@ -80,6 +91,16 @@ Picture "2-running"
 if (-not (Wait-For "The cell ran" 240 { Test-Path "$note\results\ran.txt" })) { $bad++ }
 Start-Sleep 4
 Picture "3-ran"
+# The line between the note and the terminal goes where the mouse goes, and at the window's edge the terminal is folded.
+function Left() { Get-Content (Join-Path $own "settings.json") -Raw | ConvertFrom-Json }
+$w = [Look.Hand]::Inside(); $room = $w.Right - $w.Left - 248 - 5; $line = [int]($w.Right - $room * 0.42 - 3); $y = [int](($w.Top + $w.Bottom) / 2)
+[Look.Hand]::Drag($line, $y, $line + 150)
+$moved = (0.42 - (Left).across) * $room
+Write-Host "The line was dragged 150, and went $([math]::Round($moved))"; if ([math]::Abs($moved - 150) -gt 4) { $bad++ }
+Picture "3b-moved"
+[Look.Hand]::Drag($line + 150, $y, $w.Right - 20)
+Write-Host "At the edge the terminal is open: $((Left).terminal)"; if ((Left).terminal) { $bad++ }
+Picture "3c-folded"
 Hold $ctrl 0xC0 1000
 Paste 'python -c "import sys; print(''é ✓ 日本'', sys.prefix)"'
 Enter 3000

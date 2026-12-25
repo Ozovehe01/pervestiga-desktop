@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -25,8 +27,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -42,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import java.awt.Cursor
 
 // Controls for a mouse and keys: smaller than a finger's, lit as the pointer comes over them, and named when it stays.
@@ -92,18 +97,34 @@ fun MenuRow(text: String, onClick: () -> Unit, key: String? = null, color: Color
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.onMenu(open: () -> Unit): Modifier = onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary), onClick = open)
 
-/** The line between two panes, to be moved. [across]: left and right of it, else above and below. [onMove] in dp. */
+/**
+ * The line between two panes, to be moved. [across]: left and right of it, else above and below. [size] is that of the pane it
+ * sizes, in dp, which is [before] it or after it. [onSize] is told where the hand is, and where the pane was when it took hold.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun Splitter(across: Boolean, onMove: (Float) -> Unit, onDone: () -> Unit) {
-    val move by rememberUpdatedState(onMove)
-    val done by rememberUpdatedState(onDone)
+fun Splitter(across: Boolean, size: Float, before: Boolean, onSize: (Float, Float) -> Unit) {
+    val at by rememberUpdatedState(size)
+    val tell by rememberUpdatedState(onSize)
     val source = remember { MutableInteractionSource() }
     val over by source.collectIsHoveredAsState()
+    var held by remember { mutableStateOf(false) }
+    val lit = over || held
     val icon = remember(across) { PointerIcon(Cursor(if (across) Cursor.E_RESIZE_CURSOR else Cursor.N_RESIZE_CURSOR)) }
-    Box(
-        (if (across) Modifier.width(5.dp).fillMaxHeight() else Modifier.height(5.dp).fillMaxWidth()).hoverable(source).pointerHoverIcon(icon)
-            .pointerInput(across) { detectDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { change, by -> change.consume(); move((if (across) by.x else by.y) / density) } },
-        contentAlignment = if (across) Alignment.CenterStart else Alignment.TopCenter,
-    ) { Box((if (across) Modifier.width(if (over) 2.dp else 1.dp).fillMaxHeight() else Modifier.height(if (over) 2.dp else 1.dp).fillMaxWidth()).background(if (over) t.faint else t.line)) }
+    Box((if (across) Modifier.width(5.dp).fillMaxHeight() else Modifier.height(5.dp).fillMaxWidth()).zIndex(1f), contentAlignment = if (across) Alignment.CenterStart else Alignment.TopCenter) {
+        Box((if (across) Modifier.width(if (lit) 2.dp else 1.dp).fillMaxHeight() else Modifier.height(if (lit) 2.dp else 1.dp).fillMaxWidth()).background(if (lit) t.faint else t.line))
+        // The hand has more to take hold of than what is drawn.
+        Box(
+            Modifier.align(Alignment.Center).then(if (across) Modifier.requiredWidth(11.dp).fillMaxHeight() else Modifier.requiredHeight(11.dp).fillMaxWidth())
+                .hoverable(source).pointerHoverIcon(icon).pointerInput(across, before) {
+                    var from = 0f
+                    var by = 0f
+                    detectDragGestures({ from = at; by = 0f; held = true }, { held = false }, { held = false }) { change, d ->
+                        change.consume()
+                        by += (if (across) d.x else d.y) / density
+                        tell(if (before) from + by else from - by, from)
+                    }
+                },
+        )
+    }
 }

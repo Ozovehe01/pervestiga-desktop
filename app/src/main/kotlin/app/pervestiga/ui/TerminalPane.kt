@@ -49,8 +49,8 @@ fun TerminalPane(desk: Desk, noteId: String, focus: FocusRequester, modifier: Mo
     val shells = all[noteId].orEmpty()
     val shell = desk.shown[noteId]?.takeIf { it in shells } ?: shells.lastOrNull()
 
-    LaunchedEffect(noteId, shells.isEmpty(), noteId in moving, noteId in desk.quiet) {
-        if (shells.isNotEmpty() || noteId in moving || noteId in desk.quiet) return@LaunchedEffect
+    LaunchedEffect(noteId, shells.isEmpty(), noteId in moving) {
+        if (shells.isNotEmpty() || noteId in moving) return@LaunchedEffect
         delay(250) // not for a note that is only passed by
         desk.bench.shells.new(noteId)
     }
@@ -67,12 +67,9 @@ fun TerminalPane(desk: Desk, noteId: String, focus: FocusRequester, modifier: Mo
             Named(if (beside) "Put it below the note" else "Put it beside the note") {
                 Box(Modifier.size(28.dp).plainClick { desk.set { it.copy(beside = !beside) } }.semantics { contentDescription = if (beside) "Terminal below" else "Terminal beside" }, contentAlignment = Alignment.Center) { PaneIcon(!beside) }
             }
-            IconBtn(Icons.Minus, "Fold", { desk.set { it.copy(terminal = false) } })
+            IconBtn(Icons.X, "Hide terminal", { desk.set { it.copy(terminal = false) } })
         }
-        if (shell == null) {
-            if (noteId in desk.quiet) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextBtn("New terminal", { desk.newShell(noteId) }, icon = Icons.Plus) }
-            return@Column
-        }
+        if (shell == null) return@Column
         val getting by shell.getting.collectAsState()
         val problem by shell.problem.collectAsState()
         val ended by shell.ended.collectAsState()

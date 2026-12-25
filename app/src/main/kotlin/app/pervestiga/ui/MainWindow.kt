@@ -76,7 +76,7 @@ class MainWindow(private val desk: Desk) {
                 Row(Modifier.fillMaxSize()) {
                     val side = desk.settings.sidebar.coerceIn(190f, maxOf(190f, room * 0.4f))
                     Sidebar(desk, find, Modifier.width(side.dp))
-                    Splitter(true, { by -> desk.set { it.copy(sidebar = (side + by).coerceIn(190f, maxOf(190f, room * 0.4f))) } }, {})
+                    Splitter(true, side, before = true, { to, _ -> desk.set { it.copy(sidebar = to.coerceIn(190f, maxOf(190f, room * 0.4f))) } })
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
                         desk.told?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.told = null }, error = false) }
@@ -108,7 +108,7 @@ class MainWindow(private val desk: Desk) {
         val wide = held(desk.settings.assistantWidth)
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { note() }
-            Splitter(true, { by -> desk.set { it.copy(assistantWidth = held(wide - by)) } }, {})
+            Splitter(true, wide, before = false, { to, _ -> desk.set { it.copy(assistantWidth = held(to)) } })
             AssistantPane(desk, remember(noteId) { desk.bench.assistants.of(noteId) }, Modifier.width(wide.dp))
         }
     }
@@ -119,19 +119,26 @@ class MainWindow(private val desk: Desk) {
         // Beside each other as long as both can be read.
         val across = s.beside && maxWidth >= 760.dp
         val room = if (across) maxWidth.value else maxHeight.value
-        val least = if (across) 340f else 120f
-        val rest = if (across) 400f else 200f
-        fun held(part: Float) = (room * part).coerceIn(least, maxOf(least, room - rest))
-        val size = held(if (across) s.across else s.down)
-        fun move(by: Float) = desk.set { (held((size - by) / room) / room).let { p -> if (across) it.copy(across = p) else it.copy(down = p) } }
+        val least = if (across) 240f else 96f
+        val rest = if (across) 360f else 160f
+        fun held(size: Float) = size.coerceIn(least, maxOf(least, room - rest))
+        val size = held(room * if (across) s.across else s.down)
+        val line = @Composable {
+            Splitter(across, size, before = false, { to, from ->
+                // Pushed to the window's edge it is folded, and opens again as it was.
+                val fold = to < least / 2
+                val part = held(if (fold) from else to) / room
+                desk.set { (if (across) it.copy(across = part) else it.copy(down = part)).copy(terminal = !fold) }
+            })
+        }
         if (!s.terminal) Column(Modifier.fillMaxSize()) { note(Modifier.weight(1f)); FoldedTerminal(desk, noteId) }
         else if (across) Row(Modifier.fillMaxSize()) {
             note(Modifier.weight(1f))
-            Splitter(true, ::move, {})
+            line()
             TerminalPane(desk, noteId, terminal, Modifier.width(size.dp), ::key)
         } else Column(Modifier.fillMaxSize()) {
             note(Modifier.weight(1f))
-            Splitter(false, ::move, {})
+            line()
             TerminalPane(desk, noteId, terminal, Modifier.height(size.dp), ::key)
         }
     }

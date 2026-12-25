@@ -43,8 +43,6 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var newer by mutableStateOf<String?>(null); private set
     /** A new note's title is there to be written at once. */
     var fresh by mutableStateOf<String?>(null)
-    /** The user closed this note's last terminal: none is opened by itself. */
-    var quiet by mutableStateOf<Set<String>>(emptySet())
     /** The terminal the user went to: it has the keys as soon as it is there. */
     var into by mutableStateOf<Shell?>(null)
     /** The keys go to a terminal now. */
@@ -210,11 +208,12 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         else withAccount(CLOUD) { if (asked || !settings.askCloud) bench.cells.runAll(p.id) else cloudingAll = away }
     }
 
-    fun newShell(noteId: String): Shell = bench.shells.new(noteId).also { s -> quiet = quiet - noteId; show(noteId, s) }
+    fun newShell(noteId: String): Shell = bench.shells.new(noteId).also { s -> show(noteId, s) }
     fun show(noteId: String, shell: Shell) { shown = shown + (noteId to shell); into = shell }
+    /** Closes a terminal. With the last one the note has the room: the pane is folded. */
     fun closeShell(noteId: String, shell: Shell) {
         val all = bench.shells.all.value[noteId].orEmpty()
-        if (all.size == 1 && shell.name == null) quiet = quiet + noteId
+        if (all == listOf(shell) && (shell.name == null || !shell.ended.value)) set { it.copy(terminal = false) }
         if (shown[noteId] == shell) shown = all.getOrNull(all.indexOf(shell).let { if (it > 0) it - 1 else 1 })?.let { shown + (noteId to it) } ?: (shown - noteId)
         bench.scope.launch { bench.close(noteId, shell) }
     }
