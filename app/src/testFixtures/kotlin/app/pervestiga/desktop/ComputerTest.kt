@@ -10,6 +10,7 @@ import app.pervestiga.core.cellsOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,6 +170,14 @@ abstract class ComputerTest(private val computer: Computer) {
             until("A changed cell didn't run") { said("# first") == "rate 2" }
             data.writeText("eleven")
             until("A cell whose data changed didn't run") { said("# reads") == "eleven" }
+            // Twice more, each time in the very moment the result is there. More than that at once is taken for cells that set each other off (core AutoRun).
+            for (word in listOf("twelve", "thirteen")) {
+                data.writeText(word)
+                withTimeout(30_000) { while (said("# reads") != word) delay(1) }
+            }
+            delay(4_000)
+            data.writeText("eleven")
+            until("A cell whose data changed back didn't run") { said("# reads") == "eleven" }
             File(lib.folder(note), "cells/added.py").writeText("# added\nprint('new')\n")
             until("A new cell didn't run") { cells().any { it.content.contains("# added") } && said("# added") == "new" }
 

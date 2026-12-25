@@ -83,8 +83,8 @@ class Cells(private val computer: Computer, private val library: Library, privat
 
     /** Told of the note and the cell when someone runs it. */
     internal var asked: (String, String) -> Unit = { _, _ -> }
-    /** Told when a run of a cell has ended and is saved. */
-    internal var ran: (String, String) -> Unit = { _, _ -> }
+    /** Told when a run of a cell has ended, before it is saved as the one of that time. */
+    internal var ended: (String, String, String?) -> Unit = { _, _, _ -> }
 
     fun stop(cellId: String) { jobs[cellId]?.cancel() }
 
@@ -329,8 +329,8 @@ class Cells(private val computer: Computer, private val library: Library, privat
         val items = manifest?.items.orEmpty().filterNot { i -> where == "computer" && i.source == "file" && i.name?.let { library.ours(noteId, it) } == true }
         val outputs = if (items.isEmpty()) null else SavedOutputs(items = items, notes = manifest?.notes.orEmpty(), dir = "$cellId/${out.name}")
         val last = toLastRun(chunks, result, where, code, outputs = outputs, logged = manifest?.logged?.let(::cleanLogged))
+        ended(noteId, cellId, last.ranAt)
         library.change(Op.PatchCell(cellId, JsonObject(mapOf("last_run" to json.encodeToJsonElement(LastRun.serializer(), last)))))
-        ran(noteId, cellId)
         library.keepResults(noteId, cellId, last.ranAt, resultFiles(items, here = true).map { (name, file) -> NoteBook.Result(name, File(out, file)) })
     }
 }

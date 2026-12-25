@@ -35,7 +35,7 @@ class AutoRuns(private val library: Library, private val cells: Cells, private v
 
     init {
         cells.asked = { id, cell -> with(id) { it.asked(library.data.value.cellsOf(id), cell) } }
-        cells.ran = { id, cell -> with(id) { it.ran(library.data.value.cellsOf(id), cell) } }
+        cells.ended = { id, cell, at -> with(id) { it.ended(library.data.value.cellsOf(id), cell, at) } }
         // Written on another device: it runs there, not here at every letter.
         library.elsewhere = { id -> scope.launch(Dispatchers.IO) { library.inStep(id); hold(id) } }
     }
