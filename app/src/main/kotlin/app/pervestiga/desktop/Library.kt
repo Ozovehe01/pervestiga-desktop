@@ -4,6 +4,7 @@ import app.pervestiga.core.CELLS_DIR
 import app.pervestiga.core.Cell
 import app.pervestiga.core.DATA_DIR
 import app.pervestiga.core.LocalData
+import app.pervestiga.core.KEPT_DIR
 import app.pervestiga.core.NOTE_FILE
 import app.pervestiga.core.Note
 import app.pervestiga.core.NoteBook
@@ -12,6 +13,8 @@ import app.pervestiga.core.Project
 import app.pervestiga.core.RESULTS_DIR
 import app.pervestiga.core.apply
 import app.pervestiga.core.cellsOf
+import app.pervestiga.core.isJunction
+import app.pervestiga.core.leftOut
 import app.pervestiga.core.safeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  *   Pervestiga/Steel/Annealing/note.md   a note in a project
  *   Pervestiga/Ideas/note.md             a note in none
+ *   Pervestiga/Ideas/Second try/note.md  a sub-note: its folder is in that of the note it is under
  *
  * core's NoteBook.kt says what is in a note's folder and how it and the app are kept in step. The folders are the truth: one
  * that is copied in is a note, one that was renamed or moved is still the same note, and one that is taken away is
@@ -92,13 +96,20 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
         look()
     }
 
-    /** The folders with a note in them, and the projects: a folder of [root] that isn't a note is one. */
+    /** The folders with a note in them, a note before its sub-notes, and the projects: a folder of [root] that isn't a note is one. */
     private fun folders(): Pair<List<String>, List<String>> {
-        fun inside(f: File) = f.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) }.sortedBy { it.name.lowercase() }
+        fun inside(f: File) = f.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) && !isJunction(it) }.sortedBy { it.name.lowercase() }
         fun isNote(f: File) = File(f, NOTE_FILE).isFile
+        fun with(note: File, path: String): List<String> = listOf(path) + inside(note).filter { it.name.lowercase() !in TAKEN && !leftOut(it.name) && isNote(it) }.flatMap { with(it, "$path/${it.name}") }
         val (notes, projects) = inside(root).partition(::isNote)
-        return (notes.map { it.name } + projects.flatMap { p -> inside(p).filter(::isNote).map { "${p.name}/${it.name}" } }) to projects.map { it.name }
+        return (notes.flatMap { with(it, it.name) } + projects.flatMap { p -> inside(p).filter(::isNote).flatMap { with(it, "${p.name}/${it.name}") } }) to projects.map { it.name }
     }
+
+    /** The notes in this one's folder, those in theirs too. */
+    fun under(noteId: String): List<String> = places[noteId]?.let { at -> state.value.notes.keys.filter { places[it]?.startsWith("$at/") == true } }.orEmpty()
+
+    /** The folders in a note's own that are its sub-notes'. */
+    fun subFolders(noteId: String): Set<String> = places[noteId]?.let { at -> under(noteId).mapTo(HashSet()) { places.getValue(it).removePrefix("$at/").substringBefore('/') } }.orEmpty()
 
     /** Finds what came, went or moved in [root]. */
     suspend fun look() = finding.withLock {
@@ -110,7 +121,10 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
             val new = found.filter { it !in at }
             // A folder with another name or in another place, told by its text: the note that had it goes on there.
             val moved = HashMap<String, String>()
+            val before = HashMap(places)
             for (path in new) {
+                // What was in a note's folder went with it, by the name it has there.
+                moved[path.substringBeforeLast('/', "")]?.let { up -> at["${before[up]}/${path.substringAfterLast('/')}"] }?.takeIf { before[it] !in found && it !in moved.values }?.let { moved[path] = it; continue }
                 val text = NoteBook.textIn(File(root, path))
                 val id = (gone + away.keys.filter { places[it] !in found }).firstOrNull { it !in moved.values && known(it)?.let { n -> NoteBook.textOf(n) } == text } ?: continue
                 moved[path] = id
@@ -130,17 +144,22 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
                 away[id] = Kept(places.getValue(id), n, state.value.cellsOf(id))
                 state.update { d -> d.copy(notes = d.notes - id, cells = d.cells.filterValues { it.noteId != id }) }
             }
+            val ids = HashMap<String, String>()
             for (path in found) {
                 val id = moved[path] ?: at[path]
                 val known = id?.let { away.remove(it) }
-                val project = path.substringBefore('/', "").ifEmpty { null }
+                val project = path.substringBefore('/', "").takeIf { it in projects }
+                val parent = ids[path.substringBeforeLast('/', "")]
                 if (id != null && known == null) { // it was here all along
-                    if (state.value.notes[id]?.projectId != project) state.update { d -> d.copy(notes = d.notes + (id to d.notes.getValue(id).copy(projectId = project))) }
-                    if (path in moved) save(id)
+                    ids[path] = id
+                    val elsewhere = state.value.notes.getValue(id).let { it.projectId != project || it.parentId != parent }
+                    if (elsewhere) state.update { d -> d.copy(notes = d.notes + (id to d.notes.getValue(id).copy(projectId = project, parentId = parent))) }
+                    if (elsewhere || path in moved) save(id)
                     continue
                 }
-                val note = known?.note?.copy(projectId = project) ?: NoteBook.from(File(root, path), Note(id = UUID.randomUUID().toString(), userId = ME, projectId = project, title = path.substringAfterLast('/'), createdAt = now().toString(), updatedAt = now().toString()))
+                val note = known?.note?.copy(projectId = project, parentId = parent) ?: NoteBook.from(File(root, path), Note(id = UUID.randomUUID().toString(), userId = ME, projectId = project, parentId = parent, title = path.substringAfterLast('/'), createdAt = now().toString(), updatedAt = now().toString()))
                 places[note.id] = path
+                ids[path] = note.id
                 state.update { d -> d.copy(notes = d.notes + (note.id to note), cells = d.cells + known?.cells.orEmpty().associateBy { it.id }) }
                 if (known == null) inStep(note.id) else save(note.id)
             }
@@ -149,7 +168,10 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     }
 
     /** Whether a folder has the name of a note with this title: "Run 2" is that of a second Run. */
-    private fun named(folder: String, title: String) = Regex(Regex.escape(safeName(title, "Untitled")) + "( \\d+)?").matches(folder)
+    private fun named(folder: String, title: String, parent: File? = null) = Regex(Regex.escape(name(title, parent)) + "( \\d+)?").matches(folder)
+
+    /** The folder's name for a title. In a note's folder it is as short as it must be: programs on Windows take paths of some 250 letters, and there is still a file's to come. */
+    private fun name(title: String, parent: File?) = safeName(title, "Untitled").let { n -> if (parent == null || !File(parent, NOTE_FILE).isFile) n else n.take((PATH - parent.path.length).coerceIn(24, 80)).trimEnd(' ', '.') }
 
     private fun known(id: String): Note? = state.value.notes[id] ?: away[id]?.note
 
@@ -219,19 +241,23 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
 
     /** A folder of that name in [parent] that isn't there yet, or is [own], for which only the case of a letter is to change. */
     private fun free(parent: File, name: String, own: File? = null): File {
-        val base = safeName(name, "Untitled")
-        return generateSequence(1) { it + 1 }.map { File(parent, if (it == 1) base else "$base $it") }.first { !it.exists() || it.sameAs(own) }
+        val base = name(name, parent)
+        return generateSequence(1) { it + 1 }.map { File(parent, if (it == 1) base else "$base $it") }.first { (!it.exists() || it.sameAs(own)) && it.name.lowercase() !in TAKEN }
     }
     private fun File.sameAs(other: File?) = other != null && runCatching { Files.isSameFile(toPath(), other.toPath()) }.getOrDefault(false)
 
     private fun moveFolder(from: File, to: File): Boolean =
         if (to.sameAs(from)) from.renameTo(to) else try { Files.move(from.toPath(), to.toPath()); true } catch (_: IOException) { false }
 
-    /** A new note, with its folder. Its id. */
-    suspend fun create(title: String, project: String? = null, id: String = UUID.randomUUID().toString()): String = finding.withLock {
+    /** Where a note's folder goes: in that of [parent], the note it is under, or else in the project's. */
+    private fun home(project: String?, parent: String?): File = if (parent != null) folder(parent) else if (project == null) root else File(root, project)
+
+    /** A new note, with its folder: a sub-note when it has a [parent]. Its id. */
+    suspend fun create(title: String, project: String? = null, id: String = UUID.randomUUID().toString(), parent: String? = null): String = finding.withLock {
         withContext(Dispatchers.IO) {
-            val dir = free(if (project == null) root else File(root, project), title)
-            val note = Note(id = id, userId = ME, projectId = project, title = title.trim(), createdAt = now().toString(), updatedAt = now().toString())
+            val up = parent?.let { state.value.notes[it] }
+            val dir = free(home(project, up?.id), title)
+            val note = Note(id = id, userId = ME, projectId = if (up != null) up.projectId else project, parentId = up?.id, title = title.trim(), createdAt = now().toString(), updatedAt = now().toString())
             // What was known of a folder it had before says nothing of this one.
             away.remove(id); part(id).deleteRecursively()
             for (d in listOf(CELLS_DIR, DATA_DIR, RESULTS_DIR)) File(dir, d).mkdirs()
@@ -251,25 +277,39 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     }
 
     /**
-     * Gives the note's folder the note's title, in [project]'s. False when it can't be moved now (on Windows a folder a
-     * program is in stays where it is): the note goes on under the name it had.
+     * Gives the note's folder the note's title, in that of [parent], the note it is under, or in [project]'s. Its sub-notes
+     * go with it. False when it can't be moved now (on Windows a folder a program is in stays where it is): the note goes
+     * on under the name it had.
      */
-    suspend fun place(noteId: String, project: String? = state.value.notes[noteId]?.projectId): Boolean = finding.withLock {
-        locks.getOrPut(noteId) { Mutex() }.withLock {
+    suspend fun place(noteId: String, project: String?, parent: String? = null): Boolean = finding.withLock { moved(noteId, project, parent) }
+    suspend fun place(noteId: String): Boolean = finding.withLock { state.value.notes[noteId]?.let { moved(noteId, it.projectId, it.parentId) } ?: false }
+
+    private suspend fun moved(noteId: String, project: String?, parent: String?): Boolean {
+        val all = listOf(noteId) + under(noteId)
+        return still(all.sorted()) {
             withContext(Dispatchers.IO) {
                 val note = state.value.notes[noteId] ?: return@withContext false
+                // Never into itself, nor into a note that has gone.
+                if (parent != null && (parent in all || parent !in state.value.notes)) return@withContext false
                 val from = folder(noteId)
-                val parent = if (project == null) root else File(root, project)
-                if (from.parentFile == parent && named(from.name, note.title)) return@withContext true
-                val to = free(parent, note.title, from)
+                val home = home(project, parent)
+                if (from.parentFile == home && named(from.name, note.title, home)) return@withContext true
+                val to = free(home, note.title, from)
                 if (!moveFolder(from, to)) return@withContext false
-                places[noteId] = to.relativeTo(root).invariantSeparatorsPath
-                state.update { d -> d.copy(notes = d.notes + (noteId to d.notes.getValue(noteId).copy(projectId = project))) }
-                save(noteId)
+                val was = places.getValue(noteId)
+                val now = to.relativeTo(root).invariantSeparatorsPath
+                for ((id, path) in places) if (path == was || path.startsWith("$was/")) places[id] = now + path.removePrefix(was)
+                val filed = if (parent != null) state.value.notes[parent]?.projectId else project
+                state.update { d -> d.copy(notes = d.notes + all.mapNotNull { d.notes[it] }.associate { n -> n.id to if (n.id == noteId) n.copy(projectId = filed, parentId = parent) else n.copy(projectId = filed) }) }
+                all.forEach(::save)
                 true
             }
         }
     }
+
+    /** With nothing written in the folders of these notes meanwhile. */
+    private suspend fun <T> still(notes: List<String>, then: suspend () -> T): T =
+        if (notes.isEmpty()) then() else locks.getOrPut(notes.first()) { Mutex() }.withLock { still(notes.drop(1), then) }
 
     /** Copies files into the note's data. The names they have there. */
     suspend fun bring(noteId: String, files: List<File>): List<String> = locks.getOrPut(noteId) { Mutex() }.withLock {
@@ -287,11 +327,16 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     fun arrange(cells: List<String>) = state.update { d -> d.copy(cells = d.cells + cells.mapIndexedNotNull { i, id -> d.cells[id]?.let { id to it.copy(position = i) } }) }
 
     /** Whether the note's folder has its title's name. */
-    fun inPlace(noteId: String): Boolean = state.value.notes[noteId]?.let { named(folder(noteId).name, it.title) } ?: true
+    fun inPlace(noteId: String): Boolean = state.value.notes[noteId]?.let { n -> folder(noteId).let { named(it.name, n.title, it.parentFile) } } ?: true
 
-    /** Takes a note's folder away with [trash]. What the app knows of it is kept, in case the user takes it back. */
+    /**
+     * Takes a note's folder away with [trash]. What the app knows of it is kept, in case the user takes it back. Its
+     * sub-notes stay, as notes of their own: nothing goes when one of them can't be moved out.
+     */
     suspend fun remove(noteId: String, trash: (File) -> Boolean): Boolean {
         inStep(noteId)
+        val note = state.value.notes[noteId] ?: return true
+        for (sub in state.value.notes.values.filter { it.parentId == noteId }) if (!place(sub.id, note.projectId, null)) return false
         return finding.withLock { locks.getOrPut(noteId) { Mutex() }.withLock { withContext(Dispatchers.IO) { folder(noteId).let { !it.exists() || trash(it) } } } }.also { look() }
     }
 
@@ -327,6 +372,10 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     companion object {
         /** Whose the notes are: there is no account on a computer, only whoever uses it. */
         const val ME = "me"
+        /** In a note's folder, these are the note's own. */
+        private val TAKEN = setOf(CELLS_DIR, DATA_DIR, RESULTS_DIR, KEPT_DIR)
+        /** How long the path of a sub-note's folder may be. */
+        private const val PATH = 180
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

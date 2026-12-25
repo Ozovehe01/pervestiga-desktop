@@ -19,11 +19,10 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val cloud = Cloud(account, site)
     val cells = Cells(computer, library, environments, cloud, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
-    val sync: Sync = Sync(account, library, File(computer.records, "sync"), scope) { id, project, move ->
+    val sync: Sync = Sync(account, library, File(computer.records, "sync"), scope) { id, project, parent, move ->
         // A terminal the user works in isn't closed for a change made elsewhere.
         if (!move) { settle(id); true }
-        else if (busy(id) || shells.all.value[id].orEmpty().any { it.used }) false
-        else away(listOf(id)) { library.place(id, project) }
+        else with(id).let { all -> if (all.any(::busy) || all.any(::used)) false else away(all) { library.place(id, project, parent) } }
     }
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
@@ -42,6 +41,10 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     fun busy(noteId: String): Boolean = noteId in github.saving.value || assistants.busy(noteId) || shells.all.value[noteId].orEmpty().any { it.busy } || library.data.value.cellsOf(noteId).any { cells.going.value[it.id]?.cloud == false }
     val busy: Boolean get() = library.data.value.notes.keys.any(::busy)
 
+    /** The note and those in its folder: they go where it goes. */
+    private fun with(noteId: String) = listOf(noteId) + library.under(noteId)
+    private fun used(noteId: String) = shells.all.value[noteId].orEmpty().any { it.used }
+
     /** Leaves the folder alone (a folder that a program is in can't be moved on Windows) while [then] does something with it. */
     private suspend fun away(notes: Collection<String>, then: suspend () -> Boolean): Boolean {
         onTheWay.update { it + notes }
@@ -57,14 +60,15 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     suspend fun settle(noteId: String) {
         if (library.inPlace(noteId)) { later -= noteId; return }
         later += noteId
-        if (busy(noteId) || shells.all.value[noteId].orEmpty().any { it.used }) return
-        if (away(listOf(noteId)) { library.place(noteId) }) later -= noteId
+        val all = with(noteId)
+        if (all.any(::busy) || all.any(::used)) return
+        if (away(all) { library.place(noteId) }) later -= noteId
     }
 
     /** Closes a terminal, and does what waited for that. */
     suspend fun close(noteId: String, shell: Shell) {
         shells.close(noteId, shell)
-        if (noteId in later) settle(noteId)
+        for (id in later.filter { it == noteId || noteId in library.under(it) }) settle(id)
     }
 
     /** What stands in the way of moving, renaming or deleting these notes' folders; null: nothing. */
@@ -73,8 +77,8 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     private val stuck = "The folder couldn’t be moved. Close any other program that uses it, and try again."
 
     // Each says what went wrong; null: done.
-    suspend fun move(noteId: String, project: String?): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.place(noteId, project) }) null else stuck
-    suspend fun delete(noteId: String): String? = held(listOf(noteId)) ?: if (away(listOf(noteId)) { library.remove(noteId, computer::trash) }) { assistants.gone(noteId); sync.deleted(listOf(noteId)); null } else stuck
+    suspend fun move(noteId: String, project: String?, parent: String? = null): String? = with(noteId).let { all -> held(all) ?: if (away(all) { library.place(noteId, project, parent) }) null else stuck }
+    suspend fun delete(noteId: String): String? = with(noteId).let { all -> held(all) ?: if (away(all) { library.remove(noteId, computer::trash) }) { assistants.gone(noteId); sync.deleted(listOf(noteId)); null } else stuck }
     suspend fun renameProject(id: String, name: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.renameProject(id, name) }) null else stuck }
     suspend fun deleteProject(id: String): String? = notesIn(id).let { n -> held(n) ?: if (away(n) { library.removeProject(id, computer::trash) }) { n.forEach(assistants::gone); sync.deleted(n); null } else stuck }
     private fun notesIn(project: String) = library.data.value.notes.values.filter { it.projectId == project }.map { it.id }
@@ -85,7 +89,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         cells.close()
         shells.closeAll()
         sync.end()
-        for (id in later) away(listOf(id)) { library.place(id) }
+        for (id in later) away(with(id)) { library.place(id) }
     }
 }
 

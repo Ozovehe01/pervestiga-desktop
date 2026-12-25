@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Note
 import app.pervestiga.core.Project
 import app.pervestiga.core.displayTitle
+import app.pervestiga.core.index
 import app.pervestiga.core.liveNotes
+import app.pervestiga.core.parentCandidates
 import app.pervestiga.core.search
 import app.pervestiga.core.searchHit
 import app.pervestiga.core.searchTerms
@@ -117,9 +119,16 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                 if (found.isEmpty()) item { Muted("No note has that.", Modifier.padding(16.dp), color = t.faint) }
             }
         } else {
-            val byProject = remember(data.notes) { data.liveNotes().sortedWith(compareBy<Note> { it.pinnedAt == null }.thenBy(String.CASE_INSENSITIVE_ORDER) { displayTitle(it.title) }).groupBy { it.projectId } }
+            val folds = desk.settings.folded
+            // Each note with its sub-notes below it, a step further in.
+            val byProject = remember(data.notes, folds) {
+                val all = data.liveNotes().sortedWith(compareBy<Note> { it.pinnedAt == null }.thenBy(String.CASE_INSENSITIVE_ORDER) { displayTitle(it.title) })
+                val under = all.groupBy { n -> n.parentId?.takeIf { it in data.notes } }
+                fun lines(n: Note, depth: Int, room: Boolean): List<Listed> = under[n.id].orEmpty().let { subs -> listOf(Listed(n, depth, subs.isNotEmpty(), room)) + if (n.id in folds) emptyList() else subs.flatMap { lines(it, depth + 1, true) } }
+                under[null].orEmpty().groupBy { it.projectId }.mapValues { (project, notes) -> notes.any { it.id in under }.let { room -> notes.flatMap { lines(it, if (project == null) 0 else 1, room) } } }
+            }
             LazyColumn(Modifier.weight(1f).padding(bottom = 8.dp)) {
-                items(byProject[null].orEmpty(), key = { it.id }) { NoteEntry(desk, it, it.id in running, data.projects, 0) { a -> asked = a } }
+                items(byProject[null].orEmpty(), key = { it.note.id }) { NoteEntry(desk, it, it.note.id in running, data.projects) { a -> asked = a } }
                 for (p in data.projects) {
                     val inside = byProject[p.id].orEmpty()
                     val folded = p.id in desk.settings.folded
@@ -130,11 +139,11 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                                 MenuRow("New note here", { close(); desk.newNote(p.id) })
                                 MenuRow("Show folder", { close(); desk.reveal(java.io.File(desk.library.root, p.id)) })
                                 MenuRow("Rename", { close(); asked = Asked.RenameProject(p) })
-                                MenuRow("Delete", { close(); asked = Asked.DeleteProject(p, inside.size) }, color = t.fail)
+                                MenuRow("Delete", { close(); asked = Asked.DeleteProject(p, data.notes.values.count { it.projectId == p.id }) }, color = t.fail)
                             },
                         )
                     }
-                    if (!folded) items(inside, key = { it.id }) { NoteEntry(desk, it, it.id in running, data.projects, 1) { a -> asked = a } }
+                    if (!folded) items(inside, key = { it.note.id }) { NoteEntry(desk, it, it.note.id in running, data.projects) { a -> asked = a } }
                 }
                 if (data.notes.isEmpty() && data.projects.isEmpty()) item { Muted("No notes yet.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = t.faint) }
             }
@@ -152,7 +161,7 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
         is Asked.NewProject -> PromptDialog("Project name", "") { asked = null; if (!it.isNullOrBlank()) desk.newProject(it.trim()) }
         is Asked.Rename -> PromptDialog("Rename note", a.note.title) { asked = null; if (!it.isNullOrBlank()) desk.rename(a.note.id, it) }
         is Asked.RenameProject -> PromptDialog("Rename project", a.project.name) { asked = null; if (!it.isNullOrBlank()) desk.renameProject(a.project.id, it.trim()) }
-        is Asked.Delete -> ConfirmDialog("Its folder goes to the ${desk.bench.computer.bin}, with its code, data and results." + if (a.note.id in desk.bench.sync.notes.value) " In the cloud it goes to Recently deleted." else "", "Delete “${displayTitle(a.note.title)}”?", "Delete") { asked = null; if (it) desk.delete(a.note.id) }
+        is Asked.Delete -> ConfirmDialog("Its folder goes to the ${desk.bench.computer.bin}, with its code, data and results." + (if (data.notes.values.any { it.parentId == a.note.id }) " Its sub-notes stay." else "") + if (a.note.id in desk.bench.sync.notes.value) " In the cloud it goes to Recently deleted." else "", "Delete “${displayTitle(a.note.title)}”?", "Delete") { asked = null; if (it) desk.delete(a.note.id) }
         is Asked.DeleteProject -> ConfirmDialog(
             "Its folder goes to the ${desk.bench.computer.bin}" + when (a.notes) { 0 -> "."; 1 -> ", with the note in it."; else -> ", with the ${a.notes} notes in it." } +
                 if (data.notes.values.any { it.projectId == a.project.id && it.id in desk.bench.sync.notes.value }) " Those in the cloud go to Recently deleted there." else "",
@@ -161,21 +170,30 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
     }
 }
 
+/** A note in the list. [depth]: how far in it is. [room]: its name leaves room for the arrow of those beside it that have sub-notes. */
+private class Listed(val note: Note, val depth: Int, val hasSubs: Boolean, val room: Boolean)
+
 @Composable
-private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<Project>, depth: Int, ask: (Asked) -> Unit) {
+private fun NoteEntry(desk: Desk, at: Listed, running: Boolean, projects: List<Project>, ask: (Asked) -> Unit) {
+    val note = at.note
     var moving by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
-    Entry(displayTitle(note.title), note.id == desk.page?.id, { desk.open(note.id) }, depth = depth, running = running, pinned = note.pinnedAt != null, onMenuClosed = { moving = false; exporting = false }, menu = { close ->
+    var under by remember { mutableStateOf(false) }
+    Entry(displayTitle(note.title), note.id == desk.page?.id, { desk.open(note.id) }, depth = at.depth, room = at.room, running = running, fold = if (at.hasSubs) (note.id in desk.settings.folded) to { desk.set { it.copy(folded = if (note.id in it.folded) it.folded - note.id else it.folded + note.id) } } else null, pinned = note.pinnedAt != null, onMenuClosed = { moving = false; exporting = false; under = false }, menu = { close ->
         if (exporting) app.pervestiga.core.ExportFormat.entries.forEach { f -> MenuRow(f.label, { close(); desk.export(note.id, f) }) }
+        else if (under) parentCandidates(note.id, desk.library.data.collectAsState().value.index()).filter { it.id != note.parentId }.sortedBy { displayTitle(it.title).lowercase() }
+            .forEach { n -> MenuRow(displayTitle(n.title), { close(); desk.move(note.id, null, n.id) }) }
         else if (moving) {
-            if (note.projectId != null) MenuRow("No project", { close(); desk.move(note.id, null) })
-            projects.filter { it.id != note.projectId }.forEach { p -> MenuRow(p.name, { close(); desk.move(note.id, p.id) }) }
+            if (parentCandidates(note.id, desk.library.data.collectAsState().value.index()).any { it.id != note.parentId }) MenuRow("Under a note…", { under = true })
+            if (note.projectId != null || note.parentId != null) MenuRow("No project", { close(); desk.move(note.id, null) })
+            projects.filter { it.id != note.projectId || note.parentId != null }.forEach { p -> MenuRow(p.name, { close(); desk.move(note.id, p.id) }) }
         } else {
+            MenuRow("New sub-note", { close(); desk.newNote(parent = note.id) })
             MenuRow("Show folder", { close(); desk.reveal(desk.library.folder(note.id)) })
             MenuRow(if (note.pinnedAt != null) "Unpin" else "Pin to top", { close(); desk.library.pin(note.id, note.pinnedAt == null) })
             if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Stop saving to cloud", { close(); desk.unsyncing = note.id }) else MenuRow("Save to cloud", { close(); desk.sync(note.id) })
             MenuRow("Rename", { close(); ask(Asked.Rename(note)) })
-            if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
+            if (projects.isNotEmpty() || note.parentId != null || desk.library.data.collectAsState().value.notes.size > 1) MenuRow("Move to…", { moving = true })
             MenuRow("Share…", { close(); desk.share(note.id) })
             MenuRow("Export…", { exporting = true })
             MenuRow("Save to GitHub…", { close(); desk.toGitHub = note.id })
@@ -184,10 +202,10 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
     })
 }
 
-/** A line of the list. [folded]: a project's, open or not. [under]: what a search found in it. */
+/** A line of the list. [folded]: a project's, open or not. [fold]: whether a note's sub-notes are folded, and what turns that round. [under]: what a search found in it. */
 @Composable
 private fun Entry(
-    text: String, chosen: Boolean, onClick: () -> Unit, depth: Int = 0, folded: Boolean? = null, running: Boolean = false, pinned: Boolean = false, under: String? = null,
+    text: String, chosen: Boolean, onClick: () -> Unit, depth: Int = 0, folded: Boolean? = null, fold: Pair<Boolean, () -> Unit>? = null, room: Boolean = false, running: Boolean = false, pinned: Boolean = false, under: String? = null,
     onMenuClosed: () -> Unit = {}, menu: (@Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -200,6 +218,10 @@ private fun Entry(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (folded != null) BjIcon(Icons.Chevron, Modifier.rotate(if (folded) 0f else 90f), tint = t.muted, size = 12.dp)
+        if (fold == null && room) Spacer(Modifier.width(12.dp))
+        if (fold != null) Box(Modifier.height(24.dp).width(12.dp).plainClick(onClick = fold.second).semantics { contentDescription = if (fold.first) "Show sub-notes" else "Hide sub-notes" }, contentAlignment = Alignment.Center) {
+            BjIcon(Icons.Chevron, Modifier.rotate(if (fold.first) 0f else 90f), tint = t.faint, size = 12.dp)
+        }
         Column(Modifier.weight(1f)) {
             Text(text, style = Type.sm.copy(fontWeight = if (folded != null) FontWeight.Medium else null), color = if (chosen || folded != null) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (under != null) Text(under, style = Type.xs, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)

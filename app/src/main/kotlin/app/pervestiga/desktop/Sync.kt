@@ -63,8 +63,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Sync(
     private val account: Account, private val library: Library, private val own: File, private val scope: CoroutineScope,
-    /** Gives a note's folder its title's name, and puts it in a project when one is given. False: not now. */
-    private val place: suspend (noteId: String, project: String?, move: Boolean) -> Boolean,
+    /** Gives a note's folder its title's name, and with [move] puts it in a project's, or in that of the note it is under. False: not now. */
+    private val place: suspend (noteId: String, project: String?, parent: String?, move: Boolean) -> Boolean,
 ) {
     sealed interface State {
         data object Synced : State
@@ -73,8 +73,8 @@ class Sync(
         data class Waiting(val why: String) : State
     }
 
-    /** [note] and [cells]: the account's rows as both last had them. [gone]: it was deleted here, and the account is still to be told. */
-    @Serializable private data class Kept(val account: String, val note: Note? = null, val cells: List<Cell> = emptyList(), val project: String? = null, val gone: Boolean = false)
+    /** [note] and [cells]: the account's rows as both last had them. [parent]: the note it was under on both. [gone]: it was deleted here, and the account is still to be told. */
+    @Serializable private data class Kept(val account: String, val note: Note? = null, val cells: List<Cell> = emptyList(), val project: String? = null, val parent: String? = null, val gone: Boolean = false)
     /** [at]: up to when [account]'s changes were read. */
     @Serializable private data class Read(val all: Boolean = false, val account: String? = null, val at: String? = null)
 
@@ -188,8 +188,9 @@ class Sync(
         one.withLock {
             val n = notes(rows("GET", "notes?id=eq.$id")).firstOrNull() ?: throw FriendlyException("This note is no longer in the cloud.")
             val project = projects().firstOrNull { it.id == n.projectId }?.let { folder(it.name) }
-            library.create(n.title, project, id)
-            keep(id, Kept(who.id, project = project))
+            val parent = n.parentId?.takeIf { it in library.data.value.notes }
+            library.create(n.title, project, id, parent)
+            keep(id, Kept(who.id, project = project, parent = parent))
             now(id, State.Syncing)
             try { step(id); now(id, State.Synced) } catch (e: CancellationException) { throw e } catch (e: Exception) { again += id; wake(); throw e }
         }
@@ -217,7 +218,10 @@ class Sync(
 
     // ---------------------------------------------------------------- keeping in step
 
-    /** Whether something here is still to go to the account. */
+    /** The note this one is under, as the account can have it: when that one is there too. */
+    private fun told(n: Note, who: String): String? = n.parentId?.takeIf { p -> kept[p]?.let { it.note != null && !it.gone && it.account == who } == true }
+
+    /** Whether something here is still to go to the account, or a sub-note of the account's is still to go in its note's folder, which came later. */
     private fun ahead(d: LocalData, id: String): Boolean {
         val k = kept[id] ?: return false
         if (k.gone) return true
@@ -225,7 +229,7 @@ class Sync(
         val was = k.note ?: return true
         val cells = d.cellsOf(id)
         val before = k.cells.associateBy { it.id }
-        return !same(n, was) || n.projectId != k.project || cells.size != before.size || cells.any { c -> before[c.id]?.let { !same(c, it) || c.position != it.position } ?: true }
+        return !same(n, was) || n.projectId != k.project || told(n, k.account) != k.parent || (n.parentId == null && k.parent == null && was.parentId in d.notes) || cells.size != before.size || cells.any { c -> before[c.id]?.let { !same(c, it) || c.position != it.position } ?: true }
     }
 
     /** One look at everything that syncs. False: something didn't work, and is tried again. */
@@ -249,7 +253,7 @@ class Sync(
                 val changed = if (since == null || !c.complete) mine else {
                     val gone = c.deleted.mapTo(HashSet()) { it.id }
                     // Its own changes come back to it: only what isn't as both last had it is news.
-                    val news = c.notes.filter { n -> kept[n.id]?.note.let { it?.updatedAt != n.updatedAt || it.deletedAt != n.deletedAt || it.projectId != n.projectId } }.map { it.id } +
+                    val news = c.notes.filter { n -> kept[n.id]?.note.let { it?.updatedAt != n.updatedAt || it.deletedAt != n.deletedAt || it.projectId != n.projectId || it.parentId != n.parentId } }.map { it.id } +
                         c.cells.filter { s -> kept[s.noteId]?.cells?.firstOrNull { it.id == s.id }?.updatedAt != s.updatedAt }.map { it.noteId }
                     mine.filter { id -> id in news || id in gone || kept[id]?.cells.orEmpty().any { it.id in gone } }
                 }
@@ -257,7 +261,8 @@ class Sync(
                 next = read.copy(account = who.id, at = c.at)
             }
             var well = true
-            for (id in todo) {
+            // A note before its sub-notes: the account must have it first.
+            for (id in todo.sortedBy { library.data.value.let { d -> generateSequence(d.notes[it]?.parentId) { p -> d.notes[p]?.parentId }.take(50).count() } }) {
                 now(id, State.Syncing)
                 try { step(id); again -= id; now(id, State.Synced) } catch (e: CancellationException) { throw e } catch (e: IOException) { throw e } catch (e: Exception) {
                     well = false; again += id
@@ -344,15 +349,22 @@ class Sync(
 
         // Where it is filed: a folder that is in use is moved another time.
         val project = there.projectId?.let { p -> projects().firstOrNull { it.id == p } }?.let { folder(it.name) }
-        val filed = library.data.value.notes[id]?.projectId
-        val moves = project != filed && (if (k.note == null) filed == null else filed == k.project)
-        val base = Kept(k.account, there, cells, if (moves && !place(id, project, true)) { again += id; k.project } else project)
+        val now = library.data.value.notes[id]
+        val under = there.parentId?.takeIf { it in library.data.value.notes }
+        // A sub-note is in its note's folder, whatever that one's project.
+        val elsewhere = under != now?.parentId || (under == null && project != now?.projectId)
+        val moves = elsewhere && (if (k.note == null) now?.parentId == null && now?.projectId == null else now?.parentId == k.parent && now?.projectId == k.project)
+        val stays = moves && !place(id, project, under, true)
+        if (stays) again += id
+        val base = Kept(k.account, there, cells, if (stays) k.project else project,
+            // The note it was under has gone from here: the account is still to be told.
+            if (stays || (under == null && there.parentId == k.parent)) k.parent else under)
         keep(id, base)
         library.inStep(id)
         for ((c, _) in m.runs) results(id, c, brought.getValue(c))
         // A cell that was brought back is a new one: what it made is put there again.
         for (c in m.cells) if (c.id !in had && c.id !in m.runs) c.lastRun?.let { results(id, c.id, it) }
-        place(id, null, false)
+        place(id, null, null, false)
         return base
     }
 
@@ -373,7 +385,7 @@ class Sync(
     private suspend fun copy(who: String, there: Note, cells: List<Cell>) {
         val project = there.projectId?.let { p -> projects().firstOrNull { it.id == p } }?.let { folder(it.name) }
         val title = "${displayTitle(there.title).take(180)} (Conflicted copy)"
-        val id = library.create(title, project)
+        val id = library.create(title, project, parent = library.data.value.notes[there.id]?.parentId)
         val made = cells.map { c -> UUID.randomUUID().toString().let { new -> c.copy(id = new, noteId = id, userId = Library.ME, lastRun = c.lastRun?.let { here(id, new, it) }) } }
         library.alter { d -> d.copy(notes = d.notes + (id to d.notes.getValue(id).copy(notes = there.notes, outcome = there.outcome)), cells = d.cells + made.associateBy { it.id }) }
         library.inStep(id)
@@ -389,19 +401,21 @@ class Sync(
         val n = d.notes[id] ?: return
         val was = k.note
         val filed = if (n.projectId == k.project) null else JsonPrimitive(n.projectId?.let { projectOf(it) })
+        val up = told(n, who)
         if (was == null) {
             val new = try {
-                notes(rows("POST", "notes", buildJsonObject { put("id", id); put("title", n.title); put("notes", n.notes); put("outcome", n.outcome); put("project_id", n.projectId?.let { projectOf(it) }) }))
+                notes(rows("POST", "notes", buildJsonObject { put("id", id); put("title", n.title); put("notes", n.notes); put("outcome", n.outcome); put("project_id", n.projectId?.let { projectOf(it) }); if (up != null) put("parent_id", up) }))
             } catch (e: Refused) { throw if (e.code == "23505") FriendlyException("This note is in another Pervestiga account") else e }
-            k = k.copy(note = new.first(), project = n.projectId)
+            k = k.copy(note = new.first(), project = n.projectId, parent = up)
             keep(id, k)
-        } else if (!same(n, was) || filed != null) {
+        } else if (!same(n, was) || filed != null || up != k.parent) {
             k = k.copy(note = changed("notes", id, was.updatedAt, buildJsonObject {
                 if (n.title != was.title) put("title", n.title)
                 if (n.notes != was.notes) put("notes", n.notes)
                 if (n.outcome != was.outcome) put("outcome", n.outcome)
                 if (filed != null) put("project_id", filed)
-            }, ::notes), project = n.projectId)
+                if (up != k.parent) put("parent_id", up)
+            }, ::notes), project = n.projectId, parent = up)
             keep(id, k)
         }
 

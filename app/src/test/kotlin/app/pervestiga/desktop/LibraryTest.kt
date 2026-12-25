@@ -203,4 +203,75 @@ class LibraryTest {
         assertEquals("x", File(lib.folder(a), "data/raw/x.txt").readText())
         assertTrue(from.exists())
     }
+
+    private fun Library.up(id: String) = data.value.notes.getValue(id).let { it.parentId to it.projectId }
+
+    @Test fun aSubNoteIsAFolderInItsNotesFolder() = runBlocking {
+        val lib = library()
+        lib.createProject("Steel"); lib.createProject("Glass")
+        val main = lib.create("Main", "Steel")
+        val sub = lib.create("Second try", parent = main)
+        val deep = lib.create("Results", parent = sub) // "results" is the note's own
+        lib.add(sub, "a.py", "print(2)")
+        assertEquals("print(2)\n", File(root, "Steel/Main/Second try/cells/a.py").readText())
+        assertEquals(File(root, "Steel/Main/Second try/Results 2"), lib.folder(deep))
+        assertEquals(setOf("Second try"), lib.subFolders(main))
+        assertEquals(listOf(main to "Steel", sub to "Steel"), listOf(lib.up(sub), lib.up(deep)))
+        // The same after the app was closed.
+        library().let { again -> assertEquals(listOf(null to "Steel", main to "Steel", sub to "Steel"), listOf(main, sub, deep).map { again.up(it) }) }
+        // They go where it goes, and keep what they have.
+        lib.rename(main, "Main one"); lib.inStep(main)
+        assertTrue(lib.place(main))
+        assertTrue(lib.place(main, "Glass", null))
+        assertTrue(File(root, "Glass/Main one/Second try/cells/a.py").isFile)
+        assertEquals(listOf(main to "Glass", sub to "Glass"), listOf(lib.up(sub), lib.up(deep)))
+        assertFalse(lib.place(main, null, deep)) // never into itself
+        // Out of it, and into another.
+        assertTrue(lib.place(sub, null, null))
+        assertEquals(null to null, lib.up(sub))
+        assertEquals(File(root, "Second try/Results 2"), lib.folder(deep))
+        assertTrue(lib.place(sub, null, main))
+        // Deleted, its sub-notes stay.
+        assertTrue(lib.remove(main) { it.deleteRecursively() })
+        assertEquals(null to "Glass", lib.up(sub))
+        assertEquals("print(2)", lib.data.value.cellsOf(sub).single().content)
+        assertEquals(sub to "Glass", lib.up(deep))
+        assertFalse(File(root, "Glass/Main one").exists())
+    }
+
+    @Test fun aFolderPutInANotesFolderIsItsSubNote() = runBlocking {
+        val lib = library()
+        lib.createProject("Steel")
+        val main = lib.create("Main")
+        val a = lib.create("Alone", "Steel")
+        lib.add(a, "a.py", "print(3)")
+        File(root, "Main/papers").mkdirs() // only a folder
+        File(root, "Main/data/set").mkdirs(); File(root, "Main/data/set/note.md").writeText("not a note")
+        assertTrue(File(root, "Steel/Alone").renameTo(File(root, "Main/Alone")))
+        File(root, "Main/New").mkdirs(); File(root, "Main/New/note.md").apply { writeText("# New\n") }.quiet()
+        lib.look()
+        assertEquals(main to null, lib.up(a))
+        assertEquals(main, lib.up(lib.id("New")).first)
+        assertEquals(3, lib.data.value.notes.size)
+        // The note with everything in it goes to a project, under another name.
+        assertTrue(File(root, "Main").renameTo(File(root, "Steel/Whole")))
+        lib.look()
+        assertEquals(listOf(null to "Steel", main to "Steel"), listOf(lib.up(main), lib.up(a)))
+        assertEquals("print(3)", lib.data.value.cellsOf(a).single().content)
+        assertEquals("Whole", lib.data.value.notes.getValue(main).title)
+        // And out of it again.
+        assertTrue(File(root, "Steel/Whole/Alone").renameTo(File(root, "Alone")))
+        lib.look()
+        assertEquals(null to null, lib.up(a))
+        assertEquals(3, lib.data.value.notes.size)
+    }
+
+    @Test fun aLongTitleInADeepFolderIsShortened() = runBlocking {
+        val lib = library()
+        val main = lib.create("m".repeat(80))
+        val sub = lib.create("A sub-note with a title that is very long, and goes on and on for another while yet", parent = main)
+        assertTrue(lib.folder(sub).path.length <= 206)
+        assertTrue(lib.inPlace(sub))
+        assertTrue(lib.place(sub))
+    }
 }

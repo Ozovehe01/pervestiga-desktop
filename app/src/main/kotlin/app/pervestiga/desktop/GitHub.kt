@@ -263,19 +263,24 @@ class GitHub(private val file: File, private val computer: Computer, private val
      */
     private fun leaveOut(folder: File, r: Repository): List<String> {
         val large = ArrayList<String>()
+        val own = ArrayList<String>()
         val made = NOT_SAVED.filter { it.endsWith("/") }.mapTo(HashSet()) { it.trimEnd('/') } + ".git"
         fun walk(dir: File, at: String) {
             for (f in dir.listFiles().orEmpty().sorted()) {
                 val path = if (at.isEmpty()) f.name else "$at/${f.name}"
                 if (java.nio.file.Files.isSymbolicLink(f.toPath())) continue
-                if (f.isDirectory) { if (f.name !in made) walk(f, path) } else if (f.length() > 99_999L * 1024) large += path
+                if (f.isDirectory) {
+                    // A sub-note that is a repository of its own is saved there; git would only leave a mark for it here.
+                    if (File(f, ".git").exists() && File(f, app.pervestiga.core.NOTE_FILE).isFile) own += "$path/"
+                    else if (f.name !in made) walk(f, path)
+                } else if (f.length() > 99_999L * 1024) large += path
             }
         }
         walk(folder, "")
         val list = File(r.commonDirectory, "info/exclude")
         val theirs = if (list.isFile) list.readLines().let { l -> if (FROM in l && TO in l) l.take(l.indexOf(FROM)) + l.drop(l.indexOf(TO) + 1) else l } else emptyList()
         list.parentFile.mkdirs()
-        list.writeText((theirs + FROM + NOT_SAVED + large.map { "/" + it.replace(Regex("[\\\\*?\\[\\]#! ]")) { m -> "\\" + m.value } } + TO).joinToString("\n", postfix = "\n"))
+        list.writeText((theirs + FROM + NOT_SAVED + (large + own).map { "/" + it.replace(Regex("[\\\\*?\\[\\]#! ]")) { m -> "\\" + m.value } } + TO).joinToString("\n", postfix = "\n"))
         return large
     }
     private companion object { const val FROM = "# Left out by Pervestiga"; const val TO = "# Pervestiga's end here" }

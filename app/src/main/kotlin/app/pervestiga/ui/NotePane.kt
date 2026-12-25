@@ -126,6 +126,7 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
                     item(key = "end") {
                         Line { Row(Modifier.padding(top = if (cells.isEmpty()) 20.dp else 28.dp)) { Named("New cell  Alt Enter") { FilledBtn("Add a cell", { page.add().let { target = it; desk.fresh = it } }, variant = ButtonVariant.Soft, small = true, icon = Icons.Plus) } } }
                     }
+                    item(key = "sub-notes") { Line { SubNotes(desk, page.id, notes.filter { it.parentId == page.id }) } }
                 }
                 VerticalScrollbar(
                     rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp),
@@ -135,6 +136,17 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
             }
         }
     }
+}
+
+@Composable
+private fun SubNotes(desk: Desk, noteId: String, subs: List<NoteIndexItem>) = Column(Modifier.fillMaxWidth().padding(top = 36.dp)) {
+    if (subs.isNotEmpty()) Text("Sub-notes", Modifier.padding(bottom = 4.dp), style = Type.xs, color = t.muted)
+    subs.sortedBy { displayTitle(it.title).lowercase() }.forEach { n ->
+        Box(Modifier.fillMaxWidth().height(32.dp).plainClick { desk.open(n.id) }, contentAlignment = Alignment.CenterStart) {
+            Text(displayTitle(n.title), style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    TextBtn("New sub-note", { desk.newNote(parent = noteId) })
 }
 
 /** The width of what is read: a page's, not a screen's. */

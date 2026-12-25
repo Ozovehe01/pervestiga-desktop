@@ -148,10 +148,12 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     /** Shows it in the system's file manager. */
     fun reveal(file: java.io.File) { bench.scope.launch(Dispatchers.IO) { try { bench.computer.reveal(file) } catch (_: Exception) { ui.launch { problem = "The folder is ${file.path}" } } } }
 
-    fun newNote(project: String? = null) = tried {
+    /** [parent]: the note it is a sub-note of. */
+    fun newNote(project: String? = null, parent: String? = null) = tried {
         page?.write()
-        val id = library.create("Untitled", project)
-        project?.let { p -> set { it.copy(folded = it.folded - p) } }
+        val id = library.create("Untitled", project, parent = parent)
+        library.data.value.notes[id]?.projectId?.let { p -> set { it.copy(folded = it.folded - p) } }
+        parent?.let { p -> set { it.copy(folded = it.folded - p) } }
         open(id)
         fresh = id
     }
@@ -159,7 +161,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun rename(id: String, title: String) = tried { library.rename(id, title.trim()); library.inStep(id); bench.settle(id) }
     /** The title was written: the folder gets its name. */
     fun settle(p: Page) { p.write(); bench.scope.launch { library.inStep(p.id); bench.settle(p.id) } }
-    fun move(id: String, project: String?) = tried { problem = bench.move(id, project) }
+    fun move(id: String, project: String?, parent: String? = null) = tried { problem = bench.move(id, project, parent) }
     fun renameProject(id: String, name: String) = tried { problem = bench.renameProject(id, name) }
     fun delete(id: String) = tried {
         if (page?.id == id) page?.write()

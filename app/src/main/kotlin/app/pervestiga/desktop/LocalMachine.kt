@@ -254,7 +254,9 @@ class LocalMachine(
         space?.takeIf { it.first == f }?.second ?: Workspace(File(own, "kept"), maxKept = 50L shl 20, maxPoint = 300L shl 20, files = f, leaves = ::left).also { space = f to it }
     }
     /** Rebuilt by tools, or kept by the app another way. */
-    private fun left(path: String) = leftOut(path) || path.substringBefore('/').let { it == "results" || it == "kept" }
+    private fun left(path: String) = leftOut(path) || path.substringBefore('/').let { it == "results" || it == "kept" || it in subs }
+    /** The folders of its sub-notes: what is in them is theirs. */
+    private val subs get() = library.subFolders(noteId)
     private fun apps(path: String) = path == "note.md" || path == "cells" || path.startsWith("cells/")
 
     /** The folder as it is now, to tell later what has changed. */

@@ -339,4 +339,57 @@ class SyncTest {
     }
 
     private companion object { const val WHO = "11111111-1111-1111-1111-111111111111" }
+
+    private fun Workbench.up(id: String) = library.data.value.notes.getValue(id).parentId
+    private fun Workbench.at(id: String) = library.folder(id).relativeTo(library.root).invariantSeparatorsPath
+    private fun cloud(id: String) = tables.getValue("notes").getValue(id).text("parent_id")
+
+    @Test fun aSubNoteIsUnderItsNoteOnBoth() = runBlocking {
+        val a = bench("a"); val b = bench("b")
+        a.library.createProject("Steel")
+        val main = a.library.create("Main", "Steel")
+        val sub = a.library.create("Sub", parent = main)
+        a.sync.on(listOf(sub, main)); a.sync()
+        assertEquals(main, cloud(sub))
+        // The sub-note came first: it goes in its note's folder once that is here too.
+        b.sync.bring(sub)
+        assertEquals("Steel/Sub", b.at(sub))
+        b.sync.bring(main); b.sync(); b.sync()
+        assertEquals("Steel/Main/Sub" to main, b.at(sub) to b.up(sub))
+        assertEquals(main, cloud(sub))
+        // Moved out on one, it is out on the other; and in again.
+        assertEquals(null, b.move(sub, null)); b.sync(); a.sync()
+        assertEquals(null, cloud(sub))
+        assertEquals("Sub" to null, a.at(sub) to a.up(sub))
+        assertEquals(null, a.move(sub, null, main)); a.sync(); b.sync()
+        assertEquals("Steel/Main/Sub", b.at(sub))
+        // In step: nothing goes back and forth.
+        a.sync(); b.sync(); asked.clear(); a.sync(); b.sync()
+        assertFalse(asked.toString(), asked.any { it.startsWith("PATCH") })
+        // The note goes on one: its sub-note stays on both.
+        assertEquals(null, a.delete(main)); a.sync(); b.sync(); a.sync()
+        assertEquals(null, cloud(sub))
+        assertEquals("Steel/Sub", a.at(sub))
+        assertTrue(sub in b.library.data.value.notes)
+    }
+
+    @Test fun whatEarlierVersionsBroughtGoesUnderItsNote() = runBlocking {
+        val a = bench("a")
+        val main = a.library.create("Main"); val sub = a.library.create("Sub")
+        a.sync.on(listOf(main, sub)); a.sync()
+        // As an earlier version left it: the account says it is a sub-note, and here it is beside its note.
+        tables.getValue("notes").let { n -> n[sub] = JsonObject(n.getValue(sub) + ("parent_id" to JsonPrimitive(main))) }
+        a.write(sub, "x"); a.sync()
+        assertEquals("Main/Sub" to main, a.at(sub) to cloud(sub))
+    }
+
+    @Test fun aNoteThatIsOnlyHereIsNotNamedInTheAccount() = runBlocking {
+        val a = bench("a")
+        val main = a.library.create("Private"); val sub = a.library.create("Sub", parent = main)
+        a.sync.on(listOf(sub)); a.sync()
+        assertEquals(null, cloud(sub))
+        assertEquals("Private/Sub", a.at(sub))
+        a.sync.on(listOf(main)); a.sync(); a.sync()
+        assertEquals(main, cloud(sub))
+    }
 }
