@@ -14,11 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Everything in the window: the notes, the open one, and its terminal. */
 class MainWindow(private val desk: Desk) {
@@ -50,12 +53,16 @@ class MainWindow(private val desk: Desk) {
         if (desk.signingIn != null || e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
         when {
             e.key == Key.Grave -> desk.page?.let { p ->
-                if (desk.typing) return@let runCatching { p.body.focus.requestFocus() }
+                if (desk.typing) {
+                    val folded = desk.settings.alone
+                    if (folded) desk.set { it.copy(alone = false) }
+                    return@let desk.ui.launch { if (folded) delay(80); runCatching { p.body.focus.requestFocus() } } // once it is there
+                }
                 desk.set { it.copy(terminal = true) }
                 val open = desk.bench.shells.all.value[p.id].orEmpty()
                 (desk.shown[p.id]?.takeIf { it in open } ?: open.lastOrNull())?.let { desk.show(p.id, it) } ?: desk.newShell(p.id)
             }
-            e.key == Key.F && e.isShiftPressed -> runCatching { find.requestFocus() }
+            e.key == Key.F && e.isShiftPressed -> desk.find()
             e.key == Key.I && e.isShiftPressed -> if (desk.page != null) { if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
             // In a terminal these are the program's.
             desk.typing || e.isShiftPressed -> return false
@@ -74,14 +81,22 @@ class MainWindow(private val desk: Desk) {
             BoxWithConstraints(Modifier.fillMaxSize().background(t.bg)) {
                 val room = maxWidth.value
                 Row(Modifier.fillMaxSize()) {
-                    val side = desk.settings.sidebar.coerceIn(190f, maxOf(190f, room * 0.4f))
-                    Sidebar(desk, find, Modifier.width(side.dp))
-                    Splitter(true, side, before = true, { to, _ -> desk.set { it.copy(sidebar = to.coerceIn(190f, maxOf(190f, room * 0.4f))) } })
+                    if (desk.settings.list) {
+                        fun held(w: Float) = w.coerceIn(224f, maxOf(224f, room * 0.4f))
+                        val side = held(desk.settings.sidebar)
+                        Sidebar(desk, find, Modifier.width(side.dp))
+                        Splitter(true, side, before = true, { to, from -> val fold = to < 112f; desk.set { it.copy(sidebar = held(if (fold) from else to), list = !fold) } })
+                    } else FoldedSidebar(desk)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
                         desk.told?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.told = null }, error = false) }
                         val page = desk.page
-                        if (page == null) Nothing() else androidx.compose.runtime.key(page) { Beside(page.id) { Panes(page.id) { NotePane(desk, page, it.takesFiles(desk::bring)) } } }
+                        if (page == null) Nothing() else androidx.compose.runtime.key(page) {
+                            // Folded or not, the note takes what changes in its folder, and is where it was left.
+                            LaunchedEffect(Unit) { page.follow() }
+                            val list = remember { LazyListState() }
+                            Beside(page.id) { Panes(page.id, page.title) { NotePane(desk, page, list, it.takesFiles(desk::bring)) } }
+                        }
                     }
                 }
                 desk.cloudingAll?.let { n ->
@@ -114,7 +129,7 @@ class MainWindow(private val desk: Desk) {
     }
 
     @Composable
-    private fun Panes(noteId: String, note: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    private fun Panes(noteId: String, title: String, note: @Composable (Modifier) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
         val s = desk.settings
         // Beside each other as long as both can be read.
         val across = s.beside && maxWidth >= 760.dp
@@ -125,13 +140,15 @@ class MainWindow(private val desk: Desk) {
         val size = held(room * if (across) s.across else s.down)
         val line = @Composable {
             Splitter(across, size, before = false, { to, from ->
-                // Pushed to the window's edge it is folded, and opens again as it was.
+                // Pushed to an edge, what is there is folded, and opens again as it was.
                 val fold = to < least / 2
-                val part = held(if (fold) from else to) / room
-                desk.set { (if (across) it.copy(across = part) else it.copy(down = part)).copy(terminal = !fold) }
+                val alone = to > room - rest / 2
+                val part = held(if (fold || alone) from else to) / room
+                desk.set { (if (across) it.copy(across = part) else it.copy(down = part)).copy(terminal = !fold, alone = alone) }
             })
         }
         if (!s.terminal) Column(Modifier.fillMaxSize()) { note(Modifier.weight(1f)); FoldedTerminal(desk, noteId) }
+        else if (s.alone) Column(Modifier.fillMaxSize()) { FoldedNote(desk, noteId, app.pervestiga.core.displayTitle(title)); TerminalPane(desk, noteId, terminal, Modifier.weight(1f), ::key) }
         else if (across) Row(Modifier.fillMaxSize()) {
             note(Modifier.weight(1f))
             line()

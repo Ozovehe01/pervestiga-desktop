@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,10 +65,10 @@ fun TerminalPane(desk: Desk, noteId: String, focus: FocusRequester, modifier: Mo
             IconBtn(Icons.Plus, "New terminal", { desk.newShell(noteId) })
             }
             val beside = desk.settings.beside
-            Named(if (beside) "Put it below the note" else "Put it beside the note") {
-                Box(Modifier.size(28.dp).plainClick { desk.set { it.copy(beside = !beside) } }.semantics { contentDescription = if (beside) "Terminal below" else "Terminal beside" }, contentAlignment = Alignment.Center) { PaneIcon(!beside) }
-            }
-            IconBtn(Icons.X, "Hide terminal", { desk.set { it.copy(terminal = false) } })
+            val alone = desk.settings.alone
+            PaneBtn(if (alone) "Show note" else "Hide note", if (!alone) Pane.All else if (beside) Pane.Right else Pane.Below) { desk.set { it.copy(alone = !alone) } }
+            if (!alone) PaneBtn(if (beside) "Put it below the note" else "Put it beside the note", if (beside) Pane.Below else Pane.Right) { desk.set { it.copy(beside = !beside) } }
+            IconBtn(Icons.X, "Hide terminal", desk::fold)
         }
         if (shell == null) return@Column
         val getting by shell.getting.collectAsState()
@@ -98,15 +99,18 @@ private fun Tab(shell: Shell, chosen: Boolean, onChoose: () -> Unit, onClose: ()
     }
 }
 
-/** Two panes: side by side, or one above the other. */
+/** The note while it is folded: its place stays, with what its bar has for the Assistant. */
 @Composable
-private fun PaneIcon(beside: Boolean) {
-    val ink = t.muted
-    androidx.compose.foundation.Canvas(Modifier.size(14.dp, 12.dp)) {
-        val line = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
-        drawRect(ink, style = line)
-        if (beside) drawRect(ink, topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.58f, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.42f, size.height))
-        else drawRect(ink, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * 0.58f), size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.42f))
+fun FoldedNote(desk: Desk, noteId: String, title: String) {
+    Row(Modifier.fillMaxWidth().height(BAR).background(t.bg).bottomLine(t.line).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().plainClick { desk.set { it.copy(alone = false) } }.padding(horizontal = 14.dp).semantics { contentDescription = "Open the note" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BjIcon(Icons.Chevron, Modifier.rotate(90f), tint = t.muted, size = 12.dp)
+            Text(title, style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!desk.settings.assistant) AssistantOpener(desk, noteId)
     }
 }
 

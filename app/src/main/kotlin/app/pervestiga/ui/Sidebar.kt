@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,23 @@ private sealed interface Asked {
     data class DeleteProject(val project: Project, val notes: Int) : Asked
 }
 
+/** The list while it is folded: its place stays, with what is at its top. */
+@Composable
+fun FoldedSidebar(desk: Desk) {
+    val data by desk.library.data.collectAsState()
+    Row(Modifier.fillMaxHeight().background(t.shell)) {
+        Column(Modifier.width(44.dp).fillMaxHeight().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PaneBtn("Show notes", Pane.Left) { desk.set { it.copy(list = true) } }
+            IconBtn(Icons.Search, "Search notes  Ctrl Shift F", desk::find)
+            IconBtn(Icons.Plus, "New note  Ctrl N", { desk.newNote(desk.page?.let { data.notes[it.id]?.projectId }) })
+            Spacer(Modifier.weight(1f))
+            desk.newer?.let { v -> desk.bench.computer.release?.let { r -> IconBtn(Icons.Download, "Version $v is out. Download", { openOutside(r.installer) }) } }
+            SettingsMenu(desk)
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(t.line))
+    }
+}
+
 /** The notes as they lie in the folder: those in no project, then each project with its own. */
 @Composable
 fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
@@ -65,11 +83,13 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
     val terms = searchTerms(query)
     val running = remember(going, data.cells) { going.keys.mapNotNullTo(HashSet()) { data.cells[it]?.noteId } }
 
+    LaunchedEffect(desk.finding) { if (desk.finding) { runCatching { find.requestFocus() }; desk.finding = false } }
     Column(modifier.fillMaxHeight().background(t.shell)) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(height = 15.dp)
             Spacer(Modifier.weight(1f))
             SettingsMenu(desk)
+            PaneBtn("Hide notes", Pane.Left) { desk.set { it.copy(list = false) } }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(32.dp).background(t.bg, CutSm).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BjIcon(Icons.Search, tint = t.faint, size = 15.dp)

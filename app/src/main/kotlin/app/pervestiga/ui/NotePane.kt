@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
@@ -82,7 +83,7 @@ private fun Modifier.formats(block: MarkdownBlockState): Modifier = onPreviewKey
 
 /** The open note: its bar, its text, and its cells. */
 @Composable
-fun NotePane(desk: Desk, page: Page, modifier: Modifier = Modifier) {
+fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = Modifier) {
     val data by desk.library.data.collectAsState()
     val note = data.notes[page.id] ?: return
     val cells = data.cellsOf(page.id)
@@ -91,10 +92,8 @@ fun NotePane(desk: Desk, page: Page, modifier: Modifier = Modifier) {
     val said by desk.library.said.collectAsState()
     val notes = remember(data.notes) { data.index() }
     val bar = remember(page) { FormatBarController() }
-    val list = remember(page) { androidx.compose.foundation.lazy.LazyListState() }
     var target by remember(page) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(page) { page.follow() }
     // A cell just made, or one gone to.
     LaunchedEffect(target, cells.size) {
         val at = cells.indexOfFirst { it.id == target }
@@ -163,7 +162,7 @@ private fun Bar(desk: Desk, page: Page, block: MarkdownBlockState, runnable: Boo
 
 /** Opens the Assistant. While it is closed: whether it works, or waits for an answer. */
 @Composable
-private fun AssistantOpener(desk: Desk, noteId: String) {
+fun AssistantOpener(desk: Desk, noteId: String) {
     val a = remember(noteId) { desk.bench.assistants.of(noteId) }
     Named("Assistant  Ctrl Shift I") {
         if (a.asking != null) FilledBtn("Assistant asks", { desk.assistant() }, small = true, icon = Icons.Chat)

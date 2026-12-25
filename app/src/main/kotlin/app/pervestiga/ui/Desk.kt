@@ -41,6 +41,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var told by mutableStateOf<String?>(null)
     /** The newer version that is out. */
     var newer by mutableStateOf<String?>(null); private set
+    /** The search is to have the keys. */
+    var finding by mutableStateOf(false)
     /** A new note's title is there to be written at once. */
     var fresh by mutableStateOf<String?>(null)
     /** The terminal the user went to: it has the keys as soon as it is there. */
@@ -87,7 +89,11 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         bench.assistants.typed = { id -> kotlinx.coroutines.withContext(ui.coroutineContext) { page?.takeIf { it.id == id }?.write() } }
     }
 
+    /** To the search in the list of notes, which opens for it. */
+    fun find() { if (!settings.list) set { it.copy(list = true) }; finding = true }
+
     fun open(id: String) {
+        if (settings.alone) set { it.copy(alone = false) }
         if (page?.id == id || id !in library.data.value.notes) return
         leave()
         told = null
@@ -210,10 +216,12 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     fun newShell(noteId: String): Shell = bench.shells.new(noteId).also { s -> show(noteId, s) }
     fun show(noteId: String, shell: Shell) { shown = shown + (noteId to shell); into = shell }
+    /** The note has the room its terminal had. What runs there goes on. */
+    fun fold() = set { it.copy(terminal = false, alone = false) }
     /** Closes a terminal. With the last one the note has the room: the pane is folded. */
     fun closeShell(noteId: String, shell: Shell) {
         val all = bench.shells.all.value[noteId].orEmpty()
-        if (all == listOf(shell) && (shell.name == null || !shell.ended.value)) set { it.copy(terminal = false) }
+        if (all == listOf(shell) && (shell.name == null || !shell.ended.value)) fold()
         if (shown[noteId] == shell) shown = all.getOrNull(all.indexOf(shell).let { if (it > 0) it - 1 else 1 })?.let { shown + (noteId to it) } ?: (shown - noteId)
         bench.scope.launch { bench.close(noteId, shell) }
     }

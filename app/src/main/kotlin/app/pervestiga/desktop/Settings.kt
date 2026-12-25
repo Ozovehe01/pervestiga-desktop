@@ -10,12 +10,16 @@ data class Settings(
     val theme: String = "System",
     val note: String? = null,
     val sidebar: Float = 248f,
+    /** The list of notes is open. */
+    val list: Boolean = true,
     /** The terminal is beside the note, or below it. */
     val beside: Boolean = true,
     /** How much of the room the terminal has, beside and below. */
     val across: Float = 0.42f,
     val down: Float = 0.38f,
     val terminal: Boolean = true,
+    /** The note is folded: its terminal has the room. */
+    val alone: Boolean = false,
     /** The Assistant is open beside the note, and how wide. */
     val assistant: Boolean = false,
     val assistantWidth: Float = 400f,

@@ -101,6 +101,12 @@ Picture "3b-moved"
 [Look.Hand]::Drag($line + 150, $y, $w.Right - 20)
 Write-Host "At the edge the terminal is open: $((Left).terminal)"; if ((Left).terminal) { $bad++ }
 Picture "3c-folded"
+# So is the list of notes, at its own edge. A button in its place opens it.
+[Look.Hand]::Drag($w.Left + 250, $y, $w.Left + 20)
+Write-Host "At the edge the list is open: $((Left).list)"; if ((Left).list) { $bad++ }
+Picture "3d-list-folded"
+[Look.Hand]::Drag($w.Left + 22, $w.Top + 24, $w.Left + 22)
+Write-Host "Its button pressed, the list is open: $((Left).list)"; if (-not (Left).list) { $bad++ }
 Hold $ctrl 0xC0 1000
 Paste 'python -c "import sys; print(''é ✓ 日本'', sys.prefix)"'
 Enter 3000

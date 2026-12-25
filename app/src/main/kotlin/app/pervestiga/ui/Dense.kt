@@ -1,6 +1,7 @@
 package app.pervestiga.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.PointerMatcher
 import androidx.compose.foundation.TooltipArea
@@ -35,7 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -71,6 +76,41 @@ fun IconBtn(icon: ImageVector, name: String, onClick: () -> Unit, modifier: Modi
             .alpha(if (enabled) 1f else 0.4f).plainClick(enabled, onClick = onClick).semantics { contentDescription = name.substringBefore("  ") },
         contentAlignment = Alignment.Center,
     ) { BjIcon(icon, tint = tint ?: if (over && enabled) t.fg else t.muted, size = 16.dp) }
+}
+
+/** The part of the window that a button is about. */
+enum class Pane { Left, Right, Below, All }
+
+/** Opens, folds or moves a part of the window. */
+@Composable
+fun PaneBtn(name: String, pane: Pane, onClick: () -> Unit) = Named(name) {
+    val source = remember { MutableInteractionSource() }
+    val over by source.collectIsHoveredAsState()
+    val ink = if (over) t.fg else t.muted
+    Box(
+        Modifier.size(28.dp).hoverable(source).background(if (over) t.line else Color.Transparent, CutSm).plainClick(onClick = onClick).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(14.dp, 12.dp)) {
+            if (pane == Pane.All) {
+                // Two arrows, to opposite corners.
+                val (w, h) = size.width to size.height
+                val (arm, out) = 4.dp.toPx() to 5.2.dp.toPx()
+                for ((x, y, way) in listOf(Triple(w - 1.dp.toPx(), 0f, 1f), Triple(1.dp.toPx(), h, -1f))) {
+                    val line = Path().apply { moveTo(x - way * arm, y); lineTo(x, y); lineTo(x, y + way * arm); moveTo(x, y); lineTo(x - way * out, y + way * out) }
+                    drawPath(line, ink, style = Stroke(1.3.dp.toPx()))
+                }
+                return@Canvas
+            }
+            drawRect(ink, style = Stroke(1.2.dp.toPx()))
+            when (pane) {
+                Pane.Left -> drawRect(ink, size = Size(size.width * 0.36f, size.height))
+                Pane.Right -> drawRect(ink, Offset(size.width * 0.58f, 0f), Size(size.width * 0.42f, size.height))
+                Pane.Below -> drawRect(ink, Offset(0f, size.height * 0.58f), Size(size.width, size.height * 0.42f))
+                Pane.All -> Unit
+            }
+        }
+    }
 }
 
 /** What there is to do with something. */
