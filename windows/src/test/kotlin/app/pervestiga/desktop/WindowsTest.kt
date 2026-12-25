@@ -1,6 +1,41 @@
 package app.pervestiga.desktop
 
-class WindowsTest : ComputerTest(Windows)
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.WinReg
+import java.io.File
+import java.nio.file.Files
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+
+class WindowsTest : ComputerTest(Windows) {
+    /** npm is a script: the PowerShell that Windows has refuses it as Windows comes, and runs it in the app's terminals. */
+    @Test fun aScriptOnPathRuns() {
+        val dir = Files.createTempDirectory("scripts").toFile()
+        File(dir, "pvtool.ps1").writeText("Write-Output 'it ran'")
+        fun said(policy: Map<String, String>): String = ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "pvtool").redirectErrorStream(true).apply {
+            environment()["PATH"] = dir.path + File.pathSeparator + Windows.path
+            environment() += policy
+        }.start().let { p -> p.outputStream.close(); p.inputStream.bufferedReader().readText().also { p.waitFor() } }
+        assertTrue("it ran" !in said(mapOf(Windows.SCRIPTS to "Restricted")))
+        assertEquals("it ran", said(Windows.scripts(null)).trim())
+        assertEquals(emptyMap<String, String>(), Windows.scripts("AllSigned")) // the user's own choice stands
+        dir.deleteRecursively()
+    }
+
+    /** What is installed while the app is open is found by the next terminal. */
+    @Test fun whatIsInstalledMeanwhileIsFound() {
+        val was = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, "Environment", "Path")) Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, "Environment", "Path") else null
+        try {
+            Advapi32Util.registrySetExpandableStringValue(WinReg.HKEY_CURRENT_USER, "Environment", "Path", was.orEmpty().trimEnd(';') + ";%USERPROFILE%\\pv-new-tool")
+            val now = Windows.path.split(';')
+            assertTrue(now.toString(), System.getenv("USERPROFILE") + "\\pv-new-tool" in now)
+            assertEquals(now.first(), System.getenv("PATH").split(';').first { it.isNotBlank() })
+        } finally {
+            if (was == null) Advapi32Util.registryDeleteValue(WinReg.HKEY_CURRENT_USER, "Environment", "Path") else Advapi32Util.registrySetExpandableStringValue(WinReg.HKEY_CURRENT_USER, "Environment", "Path", was)
+        }
+    }
+}
 
 class WindowsAssistantTest : AssistantTest(Windows)
 

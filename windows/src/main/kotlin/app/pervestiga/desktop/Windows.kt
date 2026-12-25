@@ -3,7 +3,9 @@ package app.pervestiga.desktop
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.Crypt32Util
+import com.sun.jna.platform.win32.WinReg
 import com.sun.jna.ptr.IntByReference
 import java.io.File
 
@@ -54,8 +56,35 @@ object Windows : Computer {
     /** PowerShell: the new one where it is installed, else the one Windows has. It takes PATH as it is given, so nothing has to be run first. */
     override fun shell(environment: File?, work: File): ShellStart {
         hearsStop
-        return ShellStart(listOf(powerShell?.path ?: "powershell.exe", "-NoLogo"), using(environment))
+        return ShellStart(listOf(powerShell?.path ?: "powershell.exe", "-NoLogo"), using(environment) + scripts(powerShell == null))
     }
+
+    /**
+     * As Windows has it now: what was installed since the app started is found in the next terminal, without the app
+     * being opened again. What the app was started with comes first.
+     */
+    override val path: String get() {
+        val now = listOf(WinReg.HKEY_LOCAL_MACHINE to "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", WinReg.HKEY_CURRENT_USER to "Environment")
+            .joinToString(File.pathSeparator) { (root, key) -> expanded(set(root, key, "Path").orEmpty()) }
+        return (System.getenv("PATH").orEmpty() + File.pathSeparator + now).split(File.pathSeparator).filter { it.isNotBlank() }
+            .distinctBy { it.trimEnd('\\').lowercase() }.joinToString(File.pathSeparator)
+    }
+    private fun set(root: WinReg.HKEY, key: String, name: String): String? =
+        runCatching { if (Advapi32Util.registryValueExists(root, key, name)) Advapi32Util.registryGetStringValue(root, key, name) else null }.getOrNull()
+    private fun expanded(text: String) = Regex("%([^%;]+)%").replace(text) { m -> System.getenv(m.groupValues[1]) ?: m.value }
+
+    /**
+     * The PowerShell that Windows has runs no script until its user allows it, and npm and much else installed is one.
+     * In the app's own terminals it follows the newer PowerShell: the user's scripts run, one from the internet has to
+     * be signed. A choice made on this computer stands, and nothing outside the app changes.
+     */
+    private fun scripts(old: Boolean): Map<String, String> = if (old) scripts(System.getenv(SCRIPTS) ?: chosenForScripts) else emptyMap()
+    internal fun scripts(chosen: String?) = if (chosen == null) mapOf(SCRIPTS to "RemoteSigned") else emptyMap()
+    private val chosenForScripts: String? get() {
+        val key = "SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell"
+        return listOf(WinReg.HKEY_CURRENT_USER, WinReg.HKEY_LOCAL_MACHINE).firstNotNullOfOrNull { set(it, key, "ExecutionPolicy")?.takeIf { p -> p.isNotBlank() && !p.equals("Undefined", true) } }
+    }
+    internal const val SCRIPTS = "PSExecutionPolicyPreference"
     private val powerShell get() = path.split(File.pathSeparator).filter { it.isNotBlank() }.map { File(it, "pwsh.exe") }.firstOrNull { it.isFile }
 
     override val system get() = if (System.getProperty("os.name").startsWith("Windows")) System.getProperty("os.name") else "Windows"
@@ -70,7 +99,7 @@ object Windows : Computer {
         File(work, "command").writeText("$BEFORE\n$text\n$AFTER")
         return ShellStart(
             listOfNotNull(program, "-NoLogo", "-NoProfile", "-NonInteractive".takeUnless { typed }, "-Command", ". ([scriptblock]::Create([IO.File]::ReadAllText(\$env:PV_COMMAND)))"),
-            mapOf("PV_COMMAND" to File(work, "command").path, "PV_END" to File(work, "folder").path),
+            mapOf("PV_COMMAND" to File(work, "command").path, "PV_END" to File(work, "folder").path) + scripts(program.endsWith("powershell.exe")),
         )
     }
     /**
