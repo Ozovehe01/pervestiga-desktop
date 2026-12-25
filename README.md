@@ -10,9 +10,12 @@ Pervestiga/Project/Note/
   data/        the note's data
   results/     what each cell's last run printed and made
   .venv/       the note's own Python
+  Sub-note/    a sub-note: a note of its own, with the same things in it
 ```
 
-Your notes stay on your computer, and a note is yours to copy, move, or keep in git. No account is needed for notes, cells
+Your notes stay on your computer, and a note is yours to copy, move, or keep in git. Its sub-notes go with it. Put a note's
+folder in another's and it becomes a sub-note of it; take it out and it is a note like the others. Deleting a note keeps its
+sub-notes. No account is needed for notes, cells
 and the terminal. By itself the app goes online for two things: Python and the packages you install, and its own updates.
 
 Results keep up with the note. When a cell's code changes, here or by another program such as Claude Code, the cell runs
@@ -24,7 +27,7 @@ code is sent to Pervestiga. What it prints and makes comes back into the note's 
 
 The Assistant works in the note's folder too: it writes cells and text, runs commands, and reads and changes files. It asks
 before it runs anything, until you say it needn't, and before it opens a file outside the folder. Undo puts back what it
-changed there. For that you sign in, and your request and what it reads of the note are sent to Pervestiga and to the AI
+changed there, but not in a sub-note's folder. For that you sign in, and your request and what it reads of the note are sent to Pervestiga and to the AI
 provider that answers.
 
 A note can also be saved to Pervestiga cloud, in the same project, and be the same on your other devices. It is free for
