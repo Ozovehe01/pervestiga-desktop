@@ -25,6 +25,7 @@ abstract class ComputerTest(private val computer: Computer) {
     private val computerNotes = File(dir, "My notes") // a space, as in many people's folders
     private val bench = Workbench(object : Computer by computer {
         override val own = File(dir, "own")
+        override val records get() = own
         override val notes = computerNotes
     })
     private lateinit var note: String

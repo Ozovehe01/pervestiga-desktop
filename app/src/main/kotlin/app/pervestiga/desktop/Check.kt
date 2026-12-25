@@ -15,7 +15,7 @@ internal fun check(computer: Computer, to: File): Int {
     val dir = java.nio.file.Files.createTempDirectory("pervestiga").toFile()
     val said = StringBuilder()
     val well = try {
-        val bench = Workbench(object : Computer by computer { override val own = File(dir, "own"); override val notes = File(dir, "notes") })
+        val bench = Workbench(object : Computer by computer { override val own = File(dir, "own"); override val records = own; override val notes = File(dir, "notes") })
         runBlocking {
             bench.library.open()
             val note = bench.library.create("Check")

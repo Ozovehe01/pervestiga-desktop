@@ -13,6 +13,9 @@ interface Computer {
     /** Where the app keeps its own records, apart from the notes. */
     val own: File
 
+    /** What it knows of each note that the note's folder doesn't say (the cells' order and last runs, the Assistant's chats, what synced). */
+    val records: File get() = own
+
     /** Where the notes are: real folders, in plain sight. */
     val notes: File get() = File(System.getProperty("user.home"), "Pervestiga")
 

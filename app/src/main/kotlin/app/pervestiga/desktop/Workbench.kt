@@ -13,13 +13,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Everything the app is made of on one computer, without a window. */
 class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), site: Site = Site.ours) {
-    val library = Library(computer.notes, computer.own)
+    val library = Library(computer.notes, computer.records)
     val environments = Environments(computer, program(computer, "uv"))
     val account = Account(File(computer.own, "account"), computer, site) { address -> java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     val cloud = Cloud(account, site)
     val cells = Cells(computer, library, environments, cloud, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
-    val sync: Sync = Sync(account, library, File(computer.own, "sync"), scope) { id, project, move ->
+    val sync: Sync = Sync(account, library, File(computer.records, "sync"), scope) { id, project, move ->
         // A terminal the user works in isn't closed for a change made elsewhere.
         if (!move) { settle(id); true }
         else if (busy(id) || shells.all.value[id].orEmpty().any { it.used }) false

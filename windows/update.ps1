@@ -32,8 +32,12 @@ function Remove-It {
     if (Test-Path (Split-Path $app)) { Get-ChildItem (Split-Path $app) -Recurse | Select-Object -First 20 | ForEach-Object { Write-Host "  $($_.FullName)" } }
 }
 
+# The app's record of each note: had it not known a folder again, it would have made another.
+function Known { (Get-ChildItem "$own\notes" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name }) -join "," }
+
 $step = "20"; Write-Host "`n== The app is removed, and the notes stay"
 if (Running) { Close-App }
+$known = Known
 $before = @(Get-ChildItem $notes -Recurse -File -Force -ErrorAction SilentlyContinue).Count
 Remove-It
 $after = @(Get-ChildItem $notes -Recurse -File -Force -ErrorAction SilentlyContinue).Count
@@ -45,6 +49,8 @@ $there = Front-App 40; Say "It opened by itself" $there
 if (-not $there) { Open-App }
 Say "It is $OldVersion ($(Version))" ((Version) -eq $OldVersion)
 Say "It has its shortcuts" ((Shortcuts).Count -ge 2)
+Start-Sleep 6 # it has looked through the folders
+Say "It knows its notes again ($(Known))" ($known -and $known -eq (Known))
 Picture "$step-opened"
 
 $step = "22"; Write-Host "`n== A newer one is installed by hand while it is open"

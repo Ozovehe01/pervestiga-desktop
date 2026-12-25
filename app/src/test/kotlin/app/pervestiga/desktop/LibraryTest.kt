@@ -1,8 +1,11 @@
 package app.pervestiga.desktop
 
 import app.pervestiga.core.Cell
+import app.pervestiga.core.LastRun
 import app.pervestiga.core.Op
+import app.pervestiga.core.RunOutcome
 import app.pervestiga.core.cellsOf
+import app.pervestiga.core.codeHash
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -118,6 +121,58 @@ class LibraryTest {
         lib.look()
         assertEquals(a, lib.id("Annealing"))
         assertEquals("cell-train.py", lib.data.value.cellsOf(a).single().id)
+    }
+
+    /** Set up again after it was removed: with what the app kept of its own, and on a computer where that is gone too. */
+    @Test fun theAppInstalledAgainHasItsNotes() = runBlocking {
+        val lib = library()
+        lib.createProject("Empty")
+        val a = lib.create("Annealing", lib.createProject("Steel"))
+        lib.create("Ideas")
+        lib.change(Op.PatchNote(a, JsonObject(mapOf("notes" to JsonPrimitive("Slow cooling.")))))
+        lib.add(a, "train.py", "print(1)")
+        lib.add(a, "load.py", "x = 1")
+        lib.change(Op.PatchCell("cell-train.py", JsonObject(mapOf("note_before" to JsonPrimitive("Expect one."), "note_after" to JsonPrimitive("It was.")))))
+        val ran = LastRun(RunOutcome.Ok, "1\n", "", null, null, 5, "computer", codeHash("print(1)"), "2026-12-25T00:00:00Z")
+        lib.alter { d -> d.copy(cells = d.cells + ("cell-train.py" to d.cells.getValue("cell-train.py").copy(lastRun = ran))) }
+        lib.inStep(a)
+        File(root, "Steel/Annealing/data/runs.csv").writeText("t\n1\n")
+
+        val same = library()
+        assertEquals(lib.data.value.notes, same.data.value.notes)
+        assertEquals(lib.data.value.cellsOf(a), same.data.value.cellsOf(a))
+        assertEquals(lib.data.value.projects, same.data.value.projects)
+
+        own.deleteRecursively()
+        root.walk().filter { it.isFile }.toList().forEach { it.quiet() }
+        val again = library()
+        assertEquals(listOf("Annealing", "Ideas"), again.titles)
+        assertEquals(listOf("Empty", "Steel"), again.data.value.projects.map { it.id }.sorted())
+        val note = again.data.value.notes.values.single { it.title == "Annealing" }
+        assertEquals("Steel" to "Slow cooling.", note.projectId to note.notes)
+        again.inStep(note.id) // as it is opened
+        val cells = again.data.value.cellsOf(note.id)
+        assertEquals(setOf("train.py" to "print(1)", "load.py" to "x = 1"), cells.map { it.filename to it.content }.toSet())
+        assertEquals("Expect one." to "It was.", cells.single { it.filename == "train.py" }.let { it.noteBefore to it.noteAfter })
+        assertEquals("t\n1\n", File(root, "Steel/Annealing/data/runs.csv").readText())
+        assertEquals("1", File(root, "Steel/Annealing/results/train.txt").readText().trim())
+        assertFalse(File(root, "Steel/Annealing/kept").exists())
+    }
+
+    /** The Store's app keeps its records with the notes: they are no note or project themselves, and say all of it again. */
+    @Test fun recordsWithTheNotesAreNoNote() = runBlocking {
+        val records = File(root, ".pervestiga")
+        fun open() = Library(root, records).also { runBlocking { it.open() } }
+        val lib = open()
+        val a = lib.create("Annealing", lib.createProject("Steel"))
+        lib.add(a, "train.py", "print(1)")
+        lib.add(a, "load.py", "x = 1")
+        assertTrue(records.isDirectory)
+        lib.look()
+        assertEquals(listOf("Annealing") to listOf("Steel"), lib.titles to lib.data.value.projects.map { it.id })
+        val again = open()
+        assertEquals(lib.data.value, again.data.value)
+        assertEquals(listOf("train.py", "load.py"), again.data.value.cellsOf(a).map { it.filename })
     }
 
     @Test fun aNewTitleNamesTheFolder() = runBlocking {

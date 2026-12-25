@@ -25,6 +25,8 @@ object Windows : Computer {
      * folder Windows keeps for its package is a real one.
      */
     override val own = if (packaged != null) File(local, "Packages\\$packaged\\LocalState\\Pervestiga") else File(local, "Pervestiga")
+    /** With the notes for a packaged app: Windows deletes its own folder when it is uninstalled, and installed again it is to have everything. */
+    override val records = if (packaged != null) File(notes, ".pervestiga") else own
     override val closed get() = packaged != null
 
     /** The packaged app's first start: temporary files are where its programs see them, and what the downloaded app knew comes along. */
@@ -36,6 +38,8 @@ object Windows : Computer {
         val coming = File(own.parentFile, "coming").apply { deleteRecursively() }
         File(local, "Pervestiga").listFiles().orEmpty().filter { it.name !in setOf("python", "programs", "updates", "commands", "jobs") }.forEach { it.copyRecursively(File(coming, it.name), overwrite = true) { _, _ -> OnErrorAction.SKIP } }
         if (coming.exists()) coming.renameTo(own)
+        // Unless it was installed before: what it knew then is newer.
+        if (!records.exists()) for (part in listOf("notes", "sync")) File(own, part).takeIf { it.exists() }?.let { from -> if (from.copyRecursively(File(records, part), overwrite = true) { _, _ -> OnErrorAction.SKIP }) from.deleteRecursively() }
     }
     override val programs = "Scripts"
     override val python = "Scripts\\python.exe"

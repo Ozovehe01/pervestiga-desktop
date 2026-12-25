@@ -31,6 +31,7 @@ abstract class AssistantTest(private val here: Computer) {
     @get:Rule val tmp = TemporaryFolder()
     private val computer = object : Computer by here {
         override val own get() = File(tmp.root, "own")
+        override val records get() = own
         override val notes get() = File(tmp.root, "notes")
     }
     private val asked = CopyOnWriteArrayList<AgentRequest>()

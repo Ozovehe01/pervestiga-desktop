@@ -40,4 +40,18 @@ Get-Process Pervestiga -ErrorAction SilentlyContinue | Stop-Process -Force; Star
 Remove-AppxPackage $p.PackageFullName
 Say "It was removed" (-not (Get-AppxPackage $id.name))
 Say "The notes are still there" ($before -gt 0 -and @(Get-ChildItem $notes -Recurse -File -Force).Count -eq $before)
+
+# Installed again: Windows deleted all the app had of its own, and it has its notes as they were.
+function Known { (Get-ChildItem "$notes\.pervestiga\notes" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name }) -join "," }
+$known = Known
+Say "Its own folder is gone" (-not (Test-Path $own))
+Add-AppxPackage $signed
+. (Join-Path (Split-Path $PSScriptRoot) "hand.ps1")
+$App = "shell:AppsFolder\$($p.PackageFamilyName)!Pervestiga"
+Open-App
+Start-Sleep 6
+Say "It knows its notes again ($(Known))" ($known -and $known -eq (Known))
+Picture "9-installed-again"
+Get-Process Pervestiga -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+Remove-AppxPackage $p.PackageFullName
 exit $bad
