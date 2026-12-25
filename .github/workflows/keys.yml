@@ -1,4 +1,4 @@
-# For now: whether SendKeys also loses a Ctrl in Windows' own text box, without the app. Goes again once it is known.
+# For now: whether SendKeys also loses a Ctrl in a plain text box, Windows' own and Java's, without the app. Goes again once it is known.
 name: Keys
 on: { push: { paths: [.github/workflows/keys.yml] } }
 permissions: { contents: read }
@@ -9,24 +9,47 @@ jobs:
     steps:
       - shell: pwsh
         run: |
-          $out = "$env:RUNNER_TEMP\box.txt"
           @'
           param($out)
           Add-Type -AssemblyName System.Windows.Forms
-          $f = New-Object System.Windows.Forms.Form; $f.Text = "Plain box"; $f.Width = 800; $f.Height = 600
+          $f = New-Object System.Windows.Forms.Form; $f.Text = "Windows box"; $f.Width = 800; $f.Height = 600; $f.TopMost = $true
           $b = New-Object System.Windows.Forms.TextBox; $b.Multiline = $true; $b.Dock = "Fill"; $b.MaxLength = 0; $f.Controls.Add($b)
+          $f.Add_Shown({ $f.WindowState = "Normal"; $f.Activate(); [void]$b.Focus() })
           $t = New-Object System.Windows.Forms.Timer; $t.Interval = 500; $t.Add_Tick({ [IO.File]::WriteAllText($out, $b.Text) }); $t.Start()
           [void]$f.ShowDialog()
           '@ | Set-Content box.ps1
-          $p = Start-Process pwsh -ArgumentList "-NoProfile", "-STA", "-File", "box.ps1", $out -WindowStyle Minimized -PassThru
-          $keys = New-Object -ComObject WScript.Shell
-          foreach ($n in 1..30) { Start-Sleep 1; if ($keys.AppActivate("Plain box")) { break } }
-          Start-Sleep 2; [void]$keys.AppActivate("Plain box"); Start-Sleep 1
-          Set-Clipboard -Value "a`r`n"
-          foreach ($round in 1..5) {
-              foreach ($i in 1..120) { $keys.SendKeys("^v"); Start-Sleep -Milliseconds 100 }
-              Start-Sleep 2
-              $t = [IO.File]::ReadAllText($out)
-              Write-Host "after $($round * 120) : $(([regex]::Matches($t, 'a')).Count) pasted, $(([regex]::Matches($t, 'v')).Count) came as a plain v"
+          @'
+          import java.nio.file.*; import javax.swing.*;
+          class Box { public static void main(String[] a) { SwingUtilities.invokeLater(() -> {
+              JFrame f = new JFrame("Java box"); JTextArea t = new JTextArea(); f.add(new JScrollPane(t)); f.setSize(800, 600);
+              f.setAlwaysOnTop(true); f.setVisible(true); t.requestFocus();
+              new Timer(500, e -> { try { Files.writeString(Path.of(a[0]), t.getText()); } catch (Exception x) { x.printStackTrace(); } }).start(); }); } }
+          '@ | Set-Content Box.java
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
+          function Picture($name) {
+              $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+              $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+              $i.Save("$env:RUNNER_TEMP\pictures\$name.png"); $g.Dispose(); $i.Dispose()
           }
-          Stop-Process -Id $p.Id -Force
+          $keys = New-Object -ComObject WScript.Shell
+          function Count-In($title, $out, $p) {
+              foreach ($n in 1..40) { Start-Sleep 1; if ($keys.AppActivate($title)) { break } }
+              Start-Sleep 2; Write-Host "$title in front: $($keys.AppActivate($title))"; Start-Sleep 1
+              Set-Clipboard -Value "a`r`n"
+              foreach ($round in 1..4) {
+                  foreach ($i in 1..120) { $keys.SendKeys("^v"); Start-Sleep -Milliseconds 100 }
+                  Start-Sleep 2
+                  $t = [IO.File]::ReadAllText($out)
+                  Write-Host "$title after $($round * 120) : $(([regex]::Matches($t, 'a')).Count) pasted, $(([regex]::Matches($t, 'v')).Count) came as a plain v"
+              }
+              Picture $title
+              Stop-Process -Id $p.Id -Force; Start-Sleep 1
+          }
+          $o = "$env:RUNNER_TEMP\w.txt"
+          Count-In "Windows box" $o (Start-Process pwsh -ArgumentList "-NoProfile", "-STA", "-File", "box.ps1", $o -PassThru)
+          $o = "$env:RUNNER_TEMP\j.txt"
+          Count-In "Java box" $o (Start-Process "$env:JAVA_HOME_17_X64\bin\java.exe" -ArgumentList "Box.java", $o -PassThru)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures" }
