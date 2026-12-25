@@ -35,6 +35,7 @@ class AutoRuns(private val library: Library, private val cells: Cells, private v
 
     init {
         cells.asked = { id, cell -> with(id) { it.asked(library.data.value.cellsOf(id), cell) } }
+        cells.ran = { id, cell -> with(id) { it.ran(library.data.value.cellsOf(id), cell) } }
         // Written on another device: it runs there, not here at every letter.
         library.elsewhere = { id -> scope.launch(Dispatchers.IO) { library.inStep(id); hold(id) } }
     }
@@ -57,7 +58,7 @@ class AutoRuns(private val library: Library, private val cells: Cells, private v
                 val here = library.data.value.cellsOf(noteId)
                 val going = here.mapNotNullTo(HashSet()) { c -> c.id.takeIf { it in cells.going.value } }
                 if (going.isEmpty() && runs?.isActive == true) return@withContext null // between one and the next
-                with(noteId) { a -> a.look(here, going, written, library.written(noteId)) { it.language == "python" && !cells.inCloud(it.language, it.content) } }
+                with(noteId) { a -> a.look(library.data.value.cellsOf(noteId), going, written, library.written(noteId)) { it.language == "python" && !cells.inCloud(it.language, it.content) } }
             } ?: continue
             step.stop.forEach(cells::stop)
             // The run is the note's, not the screen's: it goes on when another note is opened.
