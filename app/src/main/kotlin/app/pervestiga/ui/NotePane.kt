@@ -140,7 +140,7 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
 /** The width of what is read: a page's, not a screen's. */
 @Composable
 private fun Line(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
-    Column(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(horizontal = 32.dp), content = content)
+    Column(Modifier.widthIn(max = 880.dp).fillMaxWidth().steady().padding(horizontal = 32.dp), content = content)
 
 @Composable
 private fun Bar(desk: Desk, page: Page, block: MarkdownBlockState, runnable: Boolean, round: Pair<Int, Int>?, running: Boolean) {
@@ -188,6 +188,9 @@ private fun Head(desk: Desk, page: Page, outcome: String?) {
             style = headerMono, color = t.faint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
       } }
+      Named("Cells run again when their code or files change") {
+        Tick("Auto run", page.id !in desk.settings.manual, small = true) { on -> desk.set { it.copy(manual = if (on) it.manual - page.id else it.manual + page.id) } }
+      }
       SyncLine(desk, page.id)
       TextBtn("Share", { desk.share(page.id) }, style = Type.xs)
     }

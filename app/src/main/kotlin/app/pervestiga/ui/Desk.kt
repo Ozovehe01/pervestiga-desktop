@@ -192,6 +192,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         p.write()
         val cell = library.data.value.cells[cellId] ?: return
         val c = p.cell(cell)
+        c.writing = false
         if (!bench.cells.inCloud(c.language, c.code.text)) bench.cells.run(p.id, cellId)
         else if (settings.askCloud) toCloud(cellId)
         else withAccount(CLOUD) { bench.cells.run(p.id, cellId, away = true) }
@@ -203,6 +204,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         val p = page ?: return
         val c = p.cell(library.data.value.cells[cellId] ?: return)
         if (code != c.code.text) { c.code.replaceAll(code); c.edited() }
+        c.writing = false
         p.write()
         bench.cells.run(p.id, cellId, away)
     }

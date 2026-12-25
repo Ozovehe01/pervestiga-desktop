@@ -137,10 +137,10 @@ private fun SyncList(desk: Desk, onClose: () -> Unit) {
 
 /** A choice that is on or off. */
 @Composable
-fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, small: Boolean = false, onChange: (Boolean) -> Unit) = Row(
     modifier.alpha(if (enabled) 1f else 0.4f).toggleable(on, enabled = enabled, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = onChange),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp),
 ) {
-    Box(Modifier.size(16.dp).background(if (on) t.fg else t.bg, CutSm).border(1.dp, if (on) t.fg else t.faint, CutSm), contentAlignment = Alignment.Center) { if (on) BjIcon(Icons.Check, tint = t.bg, size = 12.dp) }
-    Text(text, style = Type.sm, color = t.fg)
+    Box(Modifier.size(if (small) 13.dp else 16.dp).background(if (on) t.fg else t.bg, CutSm).border(1.dp, if (on) t.fg else t.faint, CutSm), contentAlignment = Alignment.Center) { if (on) BjIcon(Icons.Check, tint = t.bg, size = if (small) 10.dp else 12.dp) }
+    Text(text, style = if (small) Type.xs else Type.sm, color = if (small) t.muted else t.fg, maxLines = 1)
 }

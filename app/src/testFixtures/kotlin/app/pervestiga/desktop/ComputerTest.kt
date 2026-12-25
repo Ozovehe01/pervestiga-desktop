@@ -8,6 +8,7 @@ import app.pervestiga.core.ShellOutput
 import app.pervestiga.core.Tty
 import app.pervestiga.core.cellsOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -144,6 +145,49 @@ abstract class ComputerTest(private val computer: Computer) {
         val wrong = run("print('a')\n1 / 0")
         assertEquals(RunOutcome.Error to 2, wrong.outcome to wrong.line)
         assertTrue(wrong.said(), "ZeroDivisionError" in wrong.errorLine!!)
+    }
+
+    /** Another program changes the note's folder: what depends on it runs again, and nothing else does. */
+    @Test fun whatChangesInTheFolderRunsByItself() = runBlocking {
+        val lib = bench.library
+        val page = Page(note, lib)
+        var on = true
+        val open = listOf(launch { page.follow() }, launch { bench.auto.follow(note, { on }) { page.writing } })
+        fun cells() = lib.data.value.cellsOf(note)
+        fun file(id: String) = File(lib.folder(note), "cells").listFiles().orEmpty().single { it.isFile && it.readText().contains(id) }
+        suspend fun until(what: String, sees: () -> Boolean) { repeat(300) { if (sees()) return; delay(100) }; throw AssertionError("$what:\n" + cells().joinToString("\n") { "${it.content} -> ${it.lastRun?.said()}" }) }
+        try {
+            File(lib.folder(note), "data").mkdirs()
+            val data = File(lib.folder(note), "data/x.txt").apply { writeText("ten") }
+            assertEquals(RunOutcome.Ok, run("# first\nrate = 1\nprint('rate', rate)").outcome)
+            assertEquals("ten", run("# reads\nprint(open('data/x.txt').read())").stdout.trim())
+            val alone = run("# alone\nprint('alone')").ranAt
+            until("The cells never got to their files") { File(lib.folder(note), "cells").listFiles().orEmpty().count { it.isFile } == 3 }
+            fun said(id: String) = cells().single { it.content.contains(id) }.lastRun?.stdout.orEmpty().trim()
+
+            file("# first").run { writeText(readText().replace("rate = 1", "rate = 2")) }
+            until("A changed cell didn't run") { said("# first") == "rate 2" }
+            data.writeText("eleven")
+            until("A cell whose data changed didn't run") { said("# reads") == "eleven" }
+            File(lib.folder(note), "cells/added.py").writeText("# added\nprint('new')\n")
+            until("A new cell didn't run") { cells().any { it.content.contains("# added") } && said("# added") == "new" }
+
+            // While it is typed, no; once the user is done, yes.
+            val c = page.cell(cells().single { it.content.contains("# first") })
+            c.code.replaceAll("# first\nprint('typed')"); c.edited()
+            delay(5_000)
+            assertEquals("rate 2", said("# first"))
+            c.writing = false
+            until("What was typed didn't run") { said("# first") == "typed" }
+
+            on = false
+            data.writeText("twelve")
+            delay(5_000)
+            assertEquals("eleven", said("# reads"))
+            on = true
+            until("Turned on again, it didn't catch up") { said("# reads") == "twelve" }
+            assertEquals(alone, cells().single { it.content.contains("# alone") }.lastRun!!.ranAt)
+        } finally { open.forEach { it.cancel() } }
     }
 
     @Test fun aStoppedCellLeavesNothingRunning() = runBlocking {

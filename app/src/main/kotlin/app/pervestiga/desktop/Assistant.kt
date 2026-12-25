@@ -83,6 +83,8 @@ class Assistants(private val bench: Workbench) {
     fun of(noteId: String): Assistant = all.computeIfAbsent(noteId) { Assistant(bench, this, it) }
     /** It works in this note, or has left something running there. */
     fun busy(noteId: String) = all[noteId]?.let { it.working || it.note.machine.running.value.isNotEmpty() } == true
+    /** It is answering in this note. */
+    fun works(noteId: String) = all[noteId]?.working == true
     /** The note is gone. */
     fun gone(noteId: String) { all.remove(noteId)?.leave(); choose { it.copy(freely = it.freely - noteId) } }
     /** Signed out, or the app closes: requests under way are kept, to go on from the step they had reached. */

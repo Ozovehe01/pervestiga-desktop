@@ -81,10 +81,14 @@ class Cells(private val computer: Computer, private val library: Library, privat
         File(dir, "pv_desktop.py")
     }
 
+    /** Told of the note and the cell when someone runs it. */
+    internal var asked: (String, String) -> Unit = { _, _ -> }
+
     fun stop(cellId: String) { jobs[cellId]?.cancel() }
 
-    /** Starts a cell; one that is going is left to it. The job ends once the run is the cell's last. [away]: in the cloud, whatever the cell says. [gpuOk]: the Assistant starts it, and whether the user agreed to a GPU. */
-    fun run(noteId: String, cellId: String, away: Boolean = false, gpuOk: Boolean? = null): Job = synchronized(jobs) {
+    /** Starts a cell; one that is going is left to it. The job ends once the run is the cell's last. [away]: in the cloud, whatever the cell says. [gpuOk]: the Assistant starts it, and whether the user agreed to a GPU. [auto]: nobody asked for it (AutoRuns.kt). */
+    fun run(noteId: String, cellId: String, away: Boolean = false, gpuOk: Boolean? = null, auto: Boolean = false): Job = synchronized(jobs) {
+        if (!auto) asked(noteId, cellId)
         jobs[cellId]?.takeIf { it.isActive } ?: scope.launch {
             try {
                 refused.update { it - cellId }

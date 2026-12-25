@@ -28,6 +28,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
     val assistants = Assistants(this)
+    val auto = AutoRuns(library, cells, computer.own, scope, assistants::works) { it in assistants.choices.value.freely }
     val updates = Updates(computer)
     val settings = SettingsFile(File(computer.own, "settings.json"))
 

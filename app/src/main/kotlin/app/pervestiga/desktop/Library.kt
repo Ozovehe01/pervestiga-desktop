@@ -168,7 +168,17 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
     fun change(op: Op) = state.update { d -> d.apply(op, now().toString()).copy(outbox = emptyList()) }
 
     /** Takes in what came from elsewhere. [f] is asked again when the notes changed meanwhile. */
-    fun alter(f: (LocalData) -> LocalData) = state.update(f)
+    fun alter(f: (LocalData) -> LocalData) {
+        val was = state.value.cells
+        state.update(f)
+        state.value.cells.values.filter { it.content != was[it.id]?.content }.mapTo(HashSet()) { it.noteId }.forEach(elsewhere)
+    }
+    /** Told of the notes whose code came from another device. */
+    internal var elsewhere: (String) -> Unit = {}
+
+    /** The cells whose code a program wrote, in the note's folder, since the app was opened. */
+    fun written(noteId: String): Set<String> = written[noteId].orEmpty()
+    private val written = ConcurrentHashMap<String, Set<String>>()
 
     /** One look at a note and its folder, both ways, until they agree. True when a file is still being written: look again in a moment. */
     suspend fun inStep(noteId: String): Boolean = inStep(noteId) {}
@@ -182,6 +192,8 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
                 val step = book(noteId).look(note, state.value.cellsOf(noteId), now().toString(), { UUID.randomUUID().toString() })
                 step.changes.forEach(::change)
                 if (step.changes.isNotEmpty()) outside.merge(noteId, 1, Int::plus)
+                val new = step.changes.flatMap { op -> when (op) { is Op.CreateCells -> op.rows.map { it.id }; is Op.PatchCell -> listOfNotNull(op.id.takeIf { "content" in op.fields }); else -> emptyList() } }
+                if (new.isNotEmpty()) written.merge(noteId, new.toSet()) { a, b -> a + b }
                 step.finish()
                 if (step.said.isNotEmpty()) said.update { s -> s + (noteId to (s[noteId].orEmpty() + step.said).distinct()) }
                 then(book(noteId))

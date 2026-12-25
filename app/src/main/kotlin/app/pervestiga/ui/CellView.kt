@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -31,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Cell
@@ -111,7 +114,12 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
         // A new cell is there to be written in.
         val code = remember { FocusRequester() }
         LaunchedEffect(desk.fresh) { if (desk.fresh == cell.id) { runCatching { code.requestFocus() }; desk.fresh = null } }
-        Box(Modifier.focusRequester(code).focusGroup().onPreviewKeyEvent { e ->
+        // Written until the user goes elsewhere in the note. Another window in front is no sign that they are done.
+        var inside by remember { mutableStateOf(false) }
+        val front = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(inside, front, c.writing) { if (!inside && front && c.writing) { delay(400); c.writing = false } }
+        DisposableEffect(c) { onDispose { c.writing = false } }
+        Box(Modifier.onFocusChanged { inside = it.hasFocus }.focusRequester(code).focusGroup().onPreviewKeyEvent { e ->
             // As in Jupyter: Ctrl Enter runs it, Shift Enter goes on to the next, Alt Enter to a new one.
             if (e.type != KeyEventType.KeyDown || e.key != Key.Enter || e.isCtrlPressed || e.isMetaPressed || !(e.isShiftPressed || e.isAltPressed)) return@onPreviewKeyEvent false
             if (going == null && runs) desk.run(cell.id)

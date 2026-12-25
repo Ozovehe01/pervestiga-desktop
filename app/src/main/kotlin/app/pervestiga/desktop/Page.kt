@@ -44,15 +44,18 @@ class CellText internal constructor(cell: Cell, library: Library) {
     /** The user's choice, or that of a cell that already had code: from then on it isn't guessed. */
     private var chosen = languageChosen(first, cell.content)
 
+    /** The user is in the middle of the code: it isn't to run by itself. */
+    var writing by mutableStateOf(false)
+
     fun choose(id: String) { language = id; chosen = true }
     /** Told of each change to the code. */
-    fun edited() { if (!chosen) language = detectLanguage(code.text) ?: first }
+    fun edited() { writing = true; if (!chosen) language = detectLanguage(code.text) ?: first }
 
     private val patch = { field: String -> { v: String -> library.change(Op.PatchCell(id, JsonObject(mapOf(field to JsonPrimitive(v))))) } }
     // The language first, for the file that the code is then written to.
     private val texts = listOf(
         Shared(cell.language, { language }, { if (isLanguageId(it)) choose(it) }, patch("language")),
-        Shared(cell.content, { code.text }, code::replaceAll, patch("content")),
+        Shared(cell.content, { code.text }, { code.replaceAll(it); writing = false }, patch("content")),
         Shared(cell.noteBefore, { before.text }, { before.replace(it, it.length) }, patch("note_before")),
         Shared(cell.noteAfter, { after.text }, { after.replace(it, it.length) }, patch("note_after")),
     )
@@ -71,6 +74,9 @@ class Page(val id: String, private val library: Library) {
     )
     private val cells = HashMap<String, CellText>()
     fun cell(c: Cell): CellText = cells.getOrPut(c.id) { CellText(c, library) }
+
+    /** The cells the user is in the middle of. */
+    val writing: Set<String> get() = cells.values.filter { it.writing }.mapTo(HashSet()) { it.id }
 
     /** Whether everything written is in the note's folder. */
     var saved by mutableStateOf(true); private set

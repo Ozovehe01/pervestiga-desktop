@@ -32,6 +32,8 @@ data class Settings(
     val folded: Set<String> = emptySet(),
     /** The user is asked before a cell runs in the cloud. */
     val askCloud: Boolean = true,
+    /** Notes whose cells run only when told to; in all others they run again when what they run on has changed. */
+    val manual: Set<String> = emptySet(),
     /** A new version is downloaded as soon as it is out. */
     val updates: Boolean = true,
 )

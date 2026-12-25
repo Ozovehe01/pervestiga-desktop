@@ -94,6 +94,7 @@ class MainWindow(private val desk: Desk) {
                         if (page == null) Nothing() else androidx.compose.runtime.key(page) {
                             // Folded or not, the note takes what changes in its folder, and is where it was left.
                             LaunchedEffect(Unit) { page.follow() }
+                            LaunchedEffect(Unit) { desk.bench.auto.follow(page.id, { page.id !in desk.settings.manual }) { page.writing } }
                             val list = remember { LazyListState() }
                             Beside(page.id) { Panes(page.id, page.title) { NotePane(desk, page, list, it.takesFiles(desk::bring)) } }
                         }
