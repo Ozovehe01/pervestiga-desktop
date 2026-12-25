@@ -268,12 +268,13 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account."; const val SHARE = "Sign in to share a note." }
 
-    /** The window closes. */
     fun download(version: String) { ui.launch { try { bench.updates.bring(version) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { problem = "The update couldn’t be downloaded. Check your connection and try again." } } }
 
+    /** What is written on the page, into its folder. */
+    suspend fun save() { page?.write(); page?.let { library.inStep(it.id) } }
+    /** The window closes. */
     suspend fun end() {
-        page?.write()
-        page?.let { library.inStep(it.id) }
+        save()
         writing?.cancel()
         bench.settings.write(settings)
         bench.end()

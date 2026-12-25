@@ -37,12 +37,16 @@ import kotlin.system.exitProcess
 fun pervestiga(computer: Computer, args: Array<String> = emptyArray()) {
     if (args.firstOrNull() == "--check") exitProcess(check(computer, File(args[1])))
     val bench = Workbench(computer)
-    // Ended by the system (it shuts down, or is told to quit): nothing of ours goes on alone.
-    Runtime.getRuntime().addShutdownHook(Thread { bench.shells.closeAll() })
+    var open: Desk? = null
+    // Ended by the system (it shuts down, or a setup has it closed): what was just written is saved, and nothing of ours goes on alone.
+    Runtime.getRuntime().addShutdownHook(Thread {
+        runCatching { runBlocking { withTimeoutOrNull(4_000) { open?.save() } } }
+        bench.shells.closeAll()
+    })
     application {
         CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides WindowExceptionHandlerFactory { WindowExceptionHandler { failed(bench, it) } }) {
             val scope = rememberCoroutineScope()
-            val desk = remember { Desk(bench, scope) }
+            val desk = remember { Desk(bench, scope).also { open = it } }
             val window = remember { MainWindow(desk) }
             val s = remember { desk.settings }
             val at = rememberWindowState(

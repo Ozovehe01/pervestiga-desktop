@@ -29,7 +29,8 @@ extra["uv"] = mapOf(
 apply(from = rootProject.file("gradle/uv.gradle.kts"))
 
 // The installer is jpackage's own, and does two things more: it asks an app that is open to close, before anything is replaced or
-// removed, and opens the app when it is done (not where it was told to be silent).
+// removed, and opens the app when it is done (not where it was told to be silent). It asks as Windows does when a person signs out.
+// A close message goes to every window of the app, and closed with it is the hidden one by which Java ends: the app then never does.
 val template by tasks.registering {
     val to = layout.buildDirectory.dir("installer")
     outputs.dir(to)
@@ -38,7 +39,7 @@ val template by tasks.registering {
         val end = "</Product>"
         check(own.split(end).size == 2) { "jpackage's installer isn't as it was" }
         val more = """
-            <util:CloseApplication Id="PvClose" Target="Pervestiga.exe" CloseMessage="yes" RebootPrompt="no" Timeout="20" />
+            <util:CloseApplication Id="PvClose" Target="Pervestiga.exe" CloseMessage="no" EndSessionMessage="yes" RebootPrompt="no" Timeout="20" />
             <CustomAction Id="PvOpen" Directory="INSTALLDIR" ExeCommand="&quot;[INSTALLDIR]Pervestiga.exe&quot;" Return="asyncNoWait" />
             <InstallExecuteSequence>
               <Custom Action="WixCloseApplications" Before="RemoveExistingProducts" />
@@ -74,7 +75,8 @@ val packageSetup by tasks.registering(Exec::class) {
     }
 }
 fun version() = System.getenv("PV_VERSION") ?: "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
-val ABOUT get() = "A lab notebook on your own computer"
+/** Windows shows this as the app's name, in the Task Manager and where a setup asks to close it. */
+val ABOUT get() = "Pervestiga"
 
 compose.desktop.application {
     mainClass = "app.pervestiga.desktop.WindowsKt"

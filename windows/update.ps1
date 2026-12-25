@@ -58,6 +58,7 @@ $was = (Get-Process Pervestiga | Select-Object -First 1).Id
 Set-Up $New @()
 Say "It opened by itself" (Front-App 40)
 Say "The one that was open closed" (-not (Get-Process -Id $was -ErrorAction SilentlyContinue))
+if (Get-Process -Id $was -ErrorAction SilentlyContinue) { & jstack $was | Select-Object -First 150 }
 Say "It is $NewVersion ($(Version))" ((Version) -eq $NewVersion)
 Picture "$step-opened"
 Close-App
