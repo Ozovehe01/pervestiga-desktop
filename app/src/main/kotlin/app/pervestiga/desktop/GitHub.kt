@@ -61,10 +61,8 @@ class GitHub(private val file: File, private val computer: Computer, private val
 
     // ---------------------------------------------------------------- whose GitHub
 
-    /** Connects with a key the user made on GitHub. */
-    suspend fun connect(token: String) { if (!accepted(token)) throw FriendlyException("GitHub didn’t accept this token. Make a new one, and paste all of it.") }
     /** False when GitHub doesn't know the key; anything else that is wrong is thrown, and says nothing about the key. */
-    private suspend fun accepted(token: String): Boolean {
+    internal suspend fun accepted(token: String): Boolean {
         val a = ask("GET", "/user", token.trim())
         if (a.status == 401) return false
         val user = read(a)
@@ -74,21 +72,34 @@ class GitHub(private val file: File, private val computer: Computer, private val
 
     /** git, when it is installed on this computer. */
     private val git get() = computer.path.split(File.pathSeparator).filter { it.isNotBlank() }.flatMap { listOf(File(it, "git.exe"), File(it, "git")) }.firstOrNull { it.isFile && it.canExecute() }
-    /** Whether git can be asked for a sign-in: the one it has, or a new one in the browser. */
-    val signsIn: Boolean get() = git != null
+    private val asks = GitHubAsk(File(file.parentFile, "gh"), computer)
+    /** Whether the user can connect here: with git's sign-in, or on GitHub's page with a code. */
+    val connects: Boolean get() = git != null || asks.can
 
-    /** Connects with the sign-in git has on this computer. Where git comes with a way to sign in, as it does on Windows, that opens in the browser. */
-    suspend fun signIn() {
-        val given = credential("fill", "protocol=https\nhost=github.com\n\n")
-        val token = given.lineSequence().firstOrNull { it.startsWith("password=") }?.substringAfter('=')?.ifBlank { null } ?: throw FriendlyException("git has no GitHub sign-in on this computer. Use a token instead.")
-        // As git does itself with a sign-in that no longer works.
-        if (!accepted(token)) { credential("reject", given + "\n"); throw FriendlyException("The GitHub sign-in git had has ended. Try again to sign in anew.") }
-        // git keeps it too, for the terminal.
-        credential("approve", given + "\n")
+    /**
+     * Connects, for reading and writing the user's repositories. git's sign-in on this computer is used where there is
+     * one; it opens the browser for a new one, as it does on Windows. Otherwise GitHub's own program asks, and [onCode]
+     * is given the code to type on GitHub's page. git keeps it too, so the terminal is connected with the app.
+     */
+    suspend fun connect(onCode: (String) -> Unit) {
+        val asked = "protocol=https\nhost=github.com\n"
+        if (git != null) {
+            val given = credential("fill", asked + "\n")
+            val token = given.lineSequence().firstOrNull { it.startsWith("password=") }?.substringAfter('=')?.ifBlank { null }
+            if (token != null) {
+                if (accepted(token)) { credential("approve", given + "\n"); return }
+                // As git does itself with a sign-in that no longer works.
+                credential("reject", given + "\n")
+            }
+        }
+        if (!asks.can) throw FriendlyException("Install git, then try again.")
+        val token = asks.ask(onCode)
+        if (!accepted(token)) throw FriendlyException("GitHub didn’t accept the connection. Try again.")
+        if (git != null) credential("approve", asked + "username=${login.value}\npassword=$token\n\n")
     }
     private suspend fun credential(what: String, asked: String): String = withContext(Dispatchers.IO) {
-        val p = ProcessBuilder(git?.path ?: throw FriendlyException("git isn’t installed on this computer. Use a token instead."), "credential", what)
-            .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("GIT_TERMINAL_PROMPT" to "0", "GIT_ASKPASS" to "", "SSH_ASKPASS" to "", "PATH" to computer.path) }.start()
+        val p = ProcessBuilder(git?.path ?: throw FriendlyException("git isn’t installed on this computer."), "credential", what)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("GIT_TERMINAL_PROMPT" to "0", "GCM_GITHUB_AUTHMODES" to "browser", "GIT_ASKPASS" to "", "SSH_ASKPASS" to "", "PATH" to computer.path) }.start()
         try {
             p.outputStream.use { it.write(asked.toByteArray()) }
             runInterruptible { if (!p.waitFor(5, TimeUnit.MINUTES)) throw FriendlyException("Signing in took too long. Try again.") }

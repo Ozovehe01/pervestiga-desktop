@@ -81,9 +81,9 @@ class GitHubTest {
     @Test fun aNoteIsSavedAndSavedAgain() {
         val g = gitHub()
         assertEquals("Connect GitHub first.", failing { g.saves() })
-        assertTrue(failing { runBlocking { g.connect("bad") } }.startsWith("GitHub didn’t accept this token"))
+        assertFalse(runBlocking { g.accepted("bad") })
         assertNull(g.login.value)
-        runBlocking { g.connect(" good ") }
+        assertTrue(runBlocking { g.accepted(" good ") })
         assertEquals("ada", g.login.value)
         // What tools make, keys and what is too large stay here.
         folder.write(".env", "KEY=secret"); folder.write("data/my.key", "secret"); folder.write(".venv/lib/x.py", "x"); folder.write("results/1/plot.svg", "<svg/>")
@@ -130,7 +130,7 @@ class GitHubTest {
     }
 
     private fun together() {
-        val g = gitHub(); runBlocking { g.connect("good") }
+        val g = gitHub(); assertTrue(runBlocking { g.accepted("good") })
         // A repository with work in it, and a folder that was never saved.
         make("ada/loss")
         elsewhere { it.write("README.md", "# Loss\n") }
@@ -157,7 +157,7 @@ class GitHubTest {
     }
 
     @Test fun theUsersOwnRepositoryStaysTheirs() {
-        val g = gitHub(); runBlocking { g.connect("good") }
+        val g = gitHub(); assertTrue(runBlocking { g.accepted("good") })
         Git.init().setDirectory(folder).setInitialBranch("work").call().use { r ->
             r.repository.config.apply { setString("remote", "origin", "url", "https://example.com/me/other.git"); setBoolean("commit", null, "gpgsign", true); save() }
             File(folder, ".git/info").mkdirs(); File(folder, ".git/info/exclude").writeText("*.tmp\n")
@@ -173,20 +173,24 @@ class GitHubTest {
     @Test fun theSignInOfGitIsUsedAndOnlyABadOneIsForgotten() {
         org.junit.Assume.assumeTrue(File("/bin/sh").canExecute())
         val asks = File(tmp.root, "asks")
-        fun with(password: String, api: String = "http://127.0.0.1:${server.address.port}"): GitHub {
+        fun with(password: String?, api: String = "http://127.0.0.1:${server.address.port}"): GitHub {
             asks.delete()
             val bin = tmp.newFolder()
-            File(bin, "git").apply { writeText("#!/bin/sh\necho \"$2\" >> '$asks'\ncat > /dev/null\n[ \"$2\" = fill ] && printf 'protocol=https\\nhost=github.com\\nusername=ada\\npassword=$password\\n'\nexit 0\n"); setExecutable(true) }
-            return GitHub(File(bin, "key"), object : Computer by computer { override val path get() = bin.path + File.pathSeparator + System.getenv("PATH") }, api, "x")
+            File(bin, "gh").apply { writeText("#!/bin/sh\n[ \"$2\" = token ] && { cat \"\$GH_CONFIG_DIR/key\"; exit; }\necho '! First copy your one-time code: AB12-CD34' >&2\nsleep 1\necho good > \"\$GH_CONFIG_DIR/key\"\n"); setExecutable(true) }
+            if (password != null) File(bin, "git").apply { writeText("#!/bin/sh\necho \"$2\" >> '$asks'\ncat > /dev/null\n[ \"$2\" = fill ] && printf 'protocol=https\\nhost=github.com\\nusername=ada\\npassword=$password\\n'\nexit 0\n"); setExecutable(true) }
+            return GitHub(File(bin, "key"), object : Computer by computer { override val path get() = bin.path }, api, "x")
         }
-        with("good").let { assertTrue(it.signsIn); runBlocking { it.signIn() }; assertEquals("ada", it.login.value); assertEquals(listOf("fill", "approve"), asks.readLines()) }
-        with("old").let { assertTrue(failing { runBlocking { it.signIn() } }.startsWith("The GitHub sign-in git had has ended.")); assertEquals(listOf("fill", "reject"), asks.readLines()) }
+        with("good").let { assertTrue(it.connects); runBlocking { it.connect {} }; assertEquals("ada", it.login.value); assertEquals(listOf("fill", "approve"), asks.readLines()) }
+        // The one git had has ended: it is forgotten, and GitHub's own program asks for a new one, which git keeps.
+        with("old").let { var code = ""; runBlocking { it.connect { c -> code = c } }; assertEquals("AB12-CD34", code); assertEquals("ada", it.login.value); assertEquals(listOf("fill", "reject", "approve"), asks.readLines()) }
+        // Without git too.
+        with(null).let { var code = ""; runBlocking { it.connect { c -> code = c } }; assertEquals("AB12-CD34", code); assertEquals("ada", it.login.value); assertFalse(asks.exists()) }
         // GitHub can't be asked: that says nothing about the sign-in, which stays.
-        with("good", "http://127.0.0.1:1").let { assertTrue(runCatching { runBlocking { it.signIn() } }.isFailure); assertNull(it.login.value); assertEquals(listOf("fill"), asks.readLines()) }
+        with("good", "http://127.0.0.1:1").let { assertTrue(runCatching { runBlocking { it.connect {} } }.isFailure); assertNull(it.login.value); assertEquals(listOf("fill"), asks.readLines()) }
     }
 
     @Test fun whyNotIsSaid() {
-        val g = gitHub(); runBlocking { g.connect("good") }
+        val g = gitHub(); assertTrue(runBlocking { g.accepted("good") })
         assertEquals("You can’t save to grace/hers. Choose a repository of yours.", failing { g.saves("grace/hers") })
         assertTrue(failing { g.saves("grace/none") }.startsWith("grace/none isn’t there, and this sign-in can’t make it."))
         assertEquals("GitHub said no: name already exists on this account.", failing { g.saves("ada/taken") })

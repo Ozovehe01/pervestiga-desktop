@@ -13,6 +13,9 @@ interface Computer {
     /** Where the app keeps its own records, apart from the notes. */
     val own: File
 
+    /** GitHub's own program for this system, brought when the user connects GitHub and hasn't got it; null: only theirs is used. */
+    val gh: Packed? get() = null
+
     /** What it knows of each note that the note's folder doesn't say (the cells' order and last runs, the Assistant's chats, what synced). */
     val records: File get() = own
 

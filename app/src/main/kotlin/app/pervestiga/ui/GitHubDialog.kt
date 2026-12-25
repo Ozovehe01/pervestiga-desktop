@@ -45,16 +45,17 @@ fun GitHubDialog(desk: Desk) {
     val title = displayTitle(desk.library.data.value.notes[id]?.title.orEmpty())
     var connecting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var token by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf<String?>(null) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     var repo by remember { mutableStateOf(repoSlug(title)) }
     var before by remember { mutableStateOf<String?>(null) }
     var private by remember { mutableStateOf(true) }
     var saved by remember { mutableStateOf<GitHub.Saved?>(null) }
     LaunchedEffect(id) { github.repoOf(desk.library.folder(id))?.let { before = it; repo = it } }
-    fun connect(how: suspend () -> Unit) {
+    fun connect() {
         if (connecting) return
         connecting = true; problem = null
-        scope.launch { try { how(); token = "" } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = said(e, "load") } finally { connecting = false } }
+        scope.launch { try { github.connect { code = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = said(e, "load") } finally { connecting = false; code = null } }
     }
     val who = login
     val busy = id in saving
@@ -68,19 +69,15 @@ fun GitHubDialog(desk: Desk) {
         text = {
             Column(Modifier.width(460.dp).height(212.dp)) {
                 if (who == null) {
-                    Text("The note goes from this computer to a repository of yours. Your sign-in is kept on this computer.", style = Type.sm, color = t.muted)
-                    if (github.signsIn) Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        FilledBtn("Connect GitHub", { connect { github.signIn() } }, enabled = !connecting, small = true)
-                        Text("Uses the sign-in git has on this computer.", Modifier.weight(1f), style = Type.xs, color = t.muted)
+                    val now = code
+                    if (now == null) {
+                        Text("Let Pervestiga read and write your repositories. The connection is kept on this computer, and works in the terminal too.", style = Type.sm, color = t.muted)
+                        FilledBtn("Connect GitHub", { connect() }, Modifier.padding(top = 16.dp), enabled = !connecting && github.connects, small = true)
+                    } else {
+                        Text("Enter this code on GitHub, then choose Authorize. GitHub’s page names its own program, GitHub CLI.", style = Type.sm, color = t.muted)
+                        Text(now, Modifier.padding(top = 14.dp), style = Type.xl, color = t.fg)
+                        FilledBtn("Copy and open GitHub", { clip.setText(androidx.compose.ui.text.AnnotatedString(now)); openOutside(app.pervestiga.core.GITHUB_DEVICE) }, Modifier.padding(top = 14.dp), small = true)
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        UnderlineField(
-                            token, { token = it }, if (github.signsIn) "Or paste a token" else "Paste a token", Modifier.weight(1f), password = true, style = Type.sm,
-                            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { if (token.isNotBlank()) connect { github.connect(token) } }),
-                        )
-                        FilledBtn("Connect", { connect { github.connect(token) } }, enabled = token.isNotBlank() && !connecting, variant = ButtonVariant.Neutral, small = true)
-                    }
-                    TextBtn("Make a token on GitHub", { openOutside("https://github.com/settings/tokens/new?scopes=repo&description=Pervestiga") }, Modifier.padding(top = 4.dp), style = Type.xs)
                 } else {
                     Text("Repository", style = Type.xs, color = t.muted)
                     UnderlineField(
@@ -101,7 +98,7 @@ fun GitHubDialog(desk: Desk) {
                     val s = saved
                     when {
                         no != null -> Text(no, style = Type.xs, color = t.fail, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        connecting -> Working("Connecting")
+                        connecting -> Working(if (code == null) "Connecting" else "Waiting for GitHub")
                         busy -> Working("Saving")
                         s != null -> Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Saved to ${s.repo}." + if (s.left.isEmpty()) "" else " Too large for GitHub, left out: ${s.left.joinToString(", ")}.", Modifier.weight(1f, fill = false), style = Type.xs, color = t.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)

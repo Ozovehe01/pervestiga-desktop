@@ -46,6 +46,9 @@ object Windows : Computer {
         // Unless it was installed before: what it knew then is newer.
         if (!records.exists()) for (part in listOf("notes", "sync")) File(own, part).takeIf { it.exists() }?.let { from -> if (from.copyRecursively(File(records, part), overwrite = true) { _, _ -> OnErrorAction.SKIP }) from.deleteRecursively() }
     }
+    // GitHub's release, with the checksums it published for it (gh_2.89.0_checksums.txt).
+    override val gh get() = if (System.getenv("PROCESSOR_ARCHITECTURE").orEmpty().startsWith("ARM", ignoreCase = true)) Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_arm64.zip", "dfffa1fba55ae9c1ba53c307038ddce26ace3db29c9af329e98d568eceae7d98", "bin/gh.exe")
+        else Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_amd64.zip", "f3326f6406c98c99701b257d77e2b040eedf83d0176c2c2e9809aa339ceb467e", "bin/gh.exe")
     override val programs = "Scripts"
     override val python = "Scripts\\python.exe"
     override fun program(name: String) = "$name.exe"

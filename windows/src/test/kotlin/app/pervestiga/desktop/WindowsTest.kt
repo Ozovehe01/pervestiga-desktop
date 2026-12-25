@@ -4,6 +4,7 @@ import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.launch
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,6 +21,20 @@ class WindowsTest : ComputerTest(Windows) {
         assertTrue("it ran" !in said(mapOf(Windows.SCRIPTS to "Restricted")))
         assertEquals("it ran", said(Windows.scripts(null)).trim())
         assertEquals(emptyMap<String, String>(), Windows.scripts("AllSigned")) // the user's own choice stands
+        dir.deleteRecursively()
+    }
+
+    /** Without git or gh: GitHub's own program is brought, and GitHub gives a code. The user goes no further here. */
+    @Test fun gitHubGivesACode() {
+        val dir = Files.createTempDirectory("github").toFile()
+        val bare = object : Computer by Windows { override val path get() = "" }
+        val code = kotlinx.coroutines.runBlocking {
+            val shown = kotlinx.coroutines.CompletableDeferred<String>()
+            val asking = launch { try { GitHubAsk(dir, bare).ask { shown.complete(it) } } catch (e: app.pervestiga.core.FriendlyException) { shown.completeExceptionally(e) } }
+            kotlinx.coroutines.withTimeout(120_000) { shown.await() }.also { asking.cancel(); asking.join() }
+        }
+        assertTrue(code, Regex("[A-Z0-9]{4}-[A-Z0-9]{4}").matches(code))
+        assertTrue(dir.walk().any { it.name == "gh.exe" })
         dir.deleteRecursively()
     }
 

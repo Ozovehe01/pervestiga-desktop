@@ -34,8 +34,8 @@ A note can also be saved to Pervestiga cloud, in the same project, and be the sa
 now. Only the notes you choose are sent: their text, cells and results. The files in `data/` and the packages stay on your computer. A note in the cloud can be shared:
 with people you add by username, or by a link anyone can open and read.
 
-A note can be exported as a Jupyter notebook, a web page or Markdown, and saved to a GitHub repository of yours. That goes
-straight from your computer to GitHub, without an account here. Nothing there is written over, and packages, passwords, keys
+A note can be exported as a Jupyter notebook, a web page or Markdown, and saved to a GitHub repository of yours. You allow it
+once on GitHub's own page, and the terminal's git has it too. It goes straight from your computer to GitHub, without an account here. Nothing there is written over, and packages, passwords, keys
 and files over 100 MB are left out.
 
 ## Get it
