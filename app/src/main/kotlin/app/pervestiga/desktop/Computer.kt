@@ -16,6 +16,15 @@ interface Computer {
     /** GitHub's own program for this system, brought when the user connects GitHub and hasn't got it; null: only theirs is used. */
     val gh: Packed? get() = null
 
+    /** Keeps a secret of the user's among the system's own, where other programs of theirs look for it under this name; false: this system's isn't used. */
+    fun remember(name: String, user: String, secret: String): Boolean = false
+
+    /** Where GitHub's own program keeps who is signed in. */
+    val ghSettings: File get() = System.getenv("GH_CONFIG_DIR")?.ifBlank { null }?.let(::File) ?: File(System.getProperty("user.home"), ".config/gh")
+
+    /** Puts a file among other programs' settings, where they see it. */
+    fun hand(part: File, to: File) { to.parentFile.mkdirs(); app.pervestiga.core.putInPlace(part, to) }
+
     /** What it knows of each note that the note's folder doesn't say (the cells' order and last runs, the Assistant's chats, what synced). */
     val records: File get() = own
 
@@ -81,8 +90,12 @@ private val sh = listOf("/bin/bash", "/usr/bin/bash").firstOrNull { File(it).can
 
 /** A folder on the way to a program, before the ones that are there. */
 internal fun Computer.pathWith(environment: File?): String =
-    if (environment == null) path else File(environment, programs).path + File.pathSeparator + path
+    // GitHub's own program is the user's where they have it; the one the app brought comes after.
+    listOfNotNull(environment?.let { File(it, programs).path }, path, gh?.let { broughtGh(it).parent }).joinToString(File.pathSeparator)
+
+/** Where the app keeps GitHub's own program when it brought it. */
+internal fun Computer.broughtGh(packed: Packed) = File(own, "gh/" + packed.sha256.take(12) + "/" + packed.program.substringAfterLast('/'))
 
 /** The environment variables that say a Python environment is in use, as its own `activate` does. */
 fun Computer.using(environment: File?): Map<String, String> =
-    if (environment == null) mapOf("PATH" to path) else mapOf("PATH" to pathWith(environment), "VIRTUAL_ENV" to environment.path)
+    if (environment == null) mapOf("PATH" to pathWith(null)) else mapOf("PATH" to pathWith(environment), "VIRTUAL_ENV" to environment.path)

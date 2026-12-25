@@ -63,7 +63,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
     // ---------------------------------------------------------------- whose GitHub
 
     /** False when GitHub doesn't know the key; anything else that is wrong is thrown, and says nothing about the key. */
-    internal suspend fun accepted(token: String): Boolean {
+    suspend fun accepted(token: String): Boolean {
         val a = ask("GET", "/user", token.trim())
         if (a.status == 401) return false
         val user = read(a)
@@ -73,7 +73,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
 
     /** git, when it is installed on this computer. */
     private val git get() = computer.path.split(File.pathSeparator).filter { it.isNotBlank() }.flatMap { listOf(File(it, "git.exe"), File(it, "git")) }.firstOrNull { it.isFile && it.canExecute() }
-    private val asks = GitHubAsk(File(file.parentFile, "gh"), computer)
+    private val asks = GitHubAsk(computer)
     /** Whether the user can connect here: with git's sign-in, or on GitHub's page with a code. */
     val connects: Boolean get() = git != null || asks.can
 
@@ -88,7 +88,7 @@ class GitHub(private val file: File, private val computer: Computer, private val
             val given = credential("fill", asked + "\n")
             val token = given.lineSequence().firstOrNull { it.startsWith("password=") }?.substringAfter('=')?.ifBlank { null }
             if (token != null) {
-                if (accepted(token)) { credential("approve", given + "\n"); return }
+                if (accepted(token)) { credential("approve", given + "\n"); return signInGh() }
                 // As git does itself with a sign-in that no longer works.
                 credential("reject", given + "\n")
             }
@@ -97,7 +97,41 @@ class GitHub(private val file: File, private val computer: Computer, private val
         val token = asks.ask(onCode)
         if (!accepted(token)) throw FriendlyException("GitHub didn’t accept the connection. Try again.")
         if (git != null) credential("approve", asked + "username=${login.value}\npassword=$token\n\n")
+        signInGh()
     }
+
+    /**
+     * Signs GitHub's own program in with the connection, as its own sign-in does: the key among the system's secrets,
+     * and only whose it is in gh's settings. So gh works wherever git does, and it is brought when the user hasn't got
+     * it. A sign-in of theirs that works stays as it is. Nothing depends on it, so nothing is said when it can't be done.
+     */
+    suspend fun signInGh() {
+        val k = kept ?: return
+        if (!asks.can) return
+        try {
+            val gh = asks.program()
+            val hosts = File(computer.ghSettings, "hosts.yml")
+            val there = withContext(Dispatchers.IO) { if (hosts.isFile) hosts.readText() else "" }
+            if (HOST.containsMatchIn(there)) {
+                val theirs = withContext(Dispatchers.IO) {
+                    val p = ProcessBuilder(gh.path, "auth", "token", "--hostname", "github.com").redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .apply { environment() -= setOf("GH_TOKEN", "GITHUB_TOKEN"); environment()["GH_CONFIG_DIR"] = computer.ghSettings.path }.start()
+                    p.outputStream.close()
+                    try { runInterruptible { p.waitFor(20, TimeUnit.SECONDS) }; if (p.isAlive) return@withContext null else p.inputStream.readBytes().decodeToString().trim() } finally { p.destroy() }
+                } ?: return
+                if (theirs == k.token || theirs.isNotEmpty() && ask("GET", "/user", theirs).status != 401) return
+            }
+            withContext(Dispatchers.IO) {
+                if (!computer.remember("gh:github.com:${k.login}", k.login, k.token) || !computer.remember("gh:github.com:", "", k.token)) return@withContext
+                val part = File.createTempFile("gh-hosts", ".yml")
+                part.writeText(there.replace(HOST, "").trimEnd().let { if (it.isEmpty()) "" else it + "\n" } + "github.com:\n    git_protocol: https\n    users:\n        ${k.login}:\n    user: ${k.login}\n")
+                try { computer.hand(part, hosts) } finally { part.delete() }
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+    /** github.com and what gh keeps of it, in its settings. */
+    private val HOST = Regex("(?m)^github\\.com:.*(?:\\R[ \\t]+.*)*(?:\\R|$)")
+
     private suspend fun credential(what: String, asked: String): String = withContext(Dispatchers.IO) {
         val p = ProcessBuilder(git?.path ?: throw FriendlyException("git isn’t installed on this computer."), "credential", what)
             .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("GIT_TERMINAL_PROMPT" to "0", "GCM_GITHUB_AUTHMODES" to "browser", "GIT_ASKPASS" to "", "SSH_ASKPASS" to "", "PATH" to computer.path) }.start()

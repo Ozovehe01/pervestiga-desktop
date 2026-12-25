@@ -1,12 +1,17 @@
 package app.pervestiga.desktop
 
 import com.sun.jna.Library
+import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.Structure
+import com.sun.jna.WString
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.platform.win32.WinReg
+import com.sun.jna.platform.win32.WinBase
 import com.sun.jna.ptr.IntByReference
+import com.sun.jna.win32.StdCallLibrary
 import java.io.File
 
 fun main(args: Array<String>) {
@@ -49,6 +54,23 @@ object Windows : Computer {
     // GitHub's release, with the checksums it published for it (gh_2.89.0_checksums.txt).
     override val gh get() = if (System.getenv("PROCESSOR_ARCHITECTURE").orEmpty().startsWith("ARM", ignoreCase = true)) Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_arm64.zip", "dfffa1fba55ae9c1ba53c307038ddce26ace3db29c9af329e98d568eceae7d98", "bin/gh.exe")
         else Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_amd64.zip", "f3326f6406c98c99701b257d77e2b040eedf83d0176c2c2e9809aa339ceb467e", "bin/gh.exe")
+    override val ghSettings get() = System.getenv("GH_CONFIG_DIR")?.ifBlank { null }?.let(::File) ?: System.getenv("XDG_CONFIG_HOME")?.ifBlank { null }?.let { File(it, "gh") } ?: File(System.getenv("APPDATA"), "GitHub CLI")
+    override fun remember(name: String, user: String, secret: String): Boolean {
+        val bytes = secret.toByteArray()
+        val c = Credentials.Credential().apply {
+            Type = 1 // generic
+            TargetName = WString(name); UserName = WString(user)
+            CredentialBlobSize = bytes.size; CredentialBlob = Memory(bytes.size.toLong()).apply { write(0, bytes, 0, bytes.size) }
+            Persist = 2 // on this computer
+        }
+        return Credentials.api.CredWriteW(c, 0)
+    }
+    /** What a packaged app writes in AppData only it sees; a program it starts writes there for all. */
+    override fun hand(part: File, to: File) {
+        if (!closed) return super.hand(part, to)
+        ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "${'$'}null = New-Item -ItemType Directory -Force (Split-Path ${'$'}env:PV_TO); Copy-Item -LiteralPath ${'$'}env:PV_FROM -Destination ${'$'}env:PV_TO -Force")
+            .redirectErrorStream(true).apply { environment() += mapOf("PV_FROM" to part.path, "PV_TO" to to.path) }.start().let { p -> p.outputStream.close(); p.inputStream.use { it.readAllBytes() }; p.waitFor() }
+    }
     override val programs = "Scripts"
     override val python = "Scripts\\python.exe"
     override fun program(name: String) = "$name.exe"
@@ -196,4 +218,25 @@ object Windows : Computer {
     override fun reveal(file: File) {
         ProcessBuilder(if (file.isDirectory) listOf("explorer.exe", file.path) else listOf("explorer.exe", "/select,", file.path)).start()
     }
+}
+
+/** Windows' own store of sign-ins (Credential Manager), where git and gh keep theirs. */
+internal interface Credentials : StdCallLibrary {
+    @Structure.FieldOrder("Flags", "Type", "TargetName", "Comment", "LastWritten", "CredentialBlobSize", "CredentialBlob", "Persist", "AttributeCount", "Attributes", "TargetAlias", "UserName")
+    open class Credential : Structure() {
+        @JvmField var Flags = 0
+        @JvmField var Type = 0
+        @JvmField var TargetName: WString? = null
+        @JvmField var Comment: WString? = null
+        @JvmField var LastWritten = WinBase.FILETIME()
+        @JvmField var CredentialBlobSize = 0
+        @JvmField var CredentialBlob: Pointer? = null
+        @JvmField var Persist = 0
+        @JvmField var AttributeCount = 0
+        @JvmField var Attributes: Pointer? = null
+        @JvmField var TargetAlias: WString? = null
+        @JvmField var UserName: WString? = null
+    }
+    fun CredWriteW(credential: Credential, flags: Int): Boolean
+    companion object { val api: Credentials by lazy { Native.load("advapi32", Credentials::class.java) } }
 }

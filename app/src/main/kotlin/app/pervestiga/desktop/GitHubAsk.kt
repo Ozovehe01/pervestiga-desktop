@@ -17,18 +17,18 @@ class Packed(val address: String, val sha256: String, val program: String)
 
 /**
  * The user's leave to read and write their repositories, asked for by GitHub's own program (gh): theirs, or one
- * brought into [folder] the first time. They allow it on GitHub's page, with the code [ask] shows.
+ * brought the first time. They allow it on GitHub's page, with the code [ask] shows.
  */
-class GitHubAsk(private val folder: File, private val computer: Computer) {
+class GitHubAsk(private val computer: Computer) {
     private fun installed() = computer.path.split(File.pathSeparator).filter { it.isNotBlank() }.flatMap { listOf(File(it, "gh.exe"), File(it, "gh")) }.firstOrNull { it.isFile && it.canExecute() }
     val can: Boolean get() = computer.gh != null || installed() != null
 
-    private suspend fun program(): File {
+    suspend fun program(): File {
         installed()?.let { return it }
         val packed = computer.gh ?: throw FriendlyException("GitHub’s sign-in isn’t available on this computer.")
-        val at = File(folder, packed.sha256.take(12) + "/" + packed.program.substringAfterLast('/'))
+        val at = computer.broughtGh(packed)
         if (at.isFile) return at
-        val zip = File(folder, "gh.zip")
+        val zip = File(at.parentFile.parentFile, "gh.zip")
         try {
             if (!Net.file(packed.address, emptyMap(), to = zip).ok) throw FriendlyException("GitHub can’t be reached. Check your connection and try again.")
             withContext(Dispatchers.IO) {

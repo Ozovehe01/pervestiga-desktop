@@ -27,15 +27,40 @@ class WindowsTest : ComputerTest(Windows) {
     /** Without git or gh: GitHub's own program is brought, and GitHub gives a code. The user goes no further here. */
     @Test fun gitHubGivesACode() {
         val dir = Files.createTempDirectory("github").toFile()
-        val bare = object : Computer by Windows { override val path get() = "" }
+        val bare = object : Computer by Windows { override val path get() = ""; override val own get() = dir }
         val code = kotlinx.coroutines.runBlocking {
             val shown = kotlinx.coroutines.CompletableDeferred<String>()
-            val asking = launch { try { GitHubAsk(dir, bare).ask { shown.complete(it) } } catch (e: app.pervestiga.core.FriendlyException) { shown.completeExceptionally(e) } }
+            val asking = launch { try { GitHubAsk(bare).ask { shown.complete(it) } } catch (e: app.pervestiga.core.FriendlyException) { shown.completeExceptionally(e) } }
             kotlinx.coroutines.withTimeout(120_000) { shown.await() }.also { asking.cancel(); asking.join() }
         }
         assertTrue(code, Regex("[A-Z0-9]{4}-[A-Z0-9]{4}").matches(code))
         assertTrue(dir.walk().any { it.name == "gh.exe" })
         dir.deleteRecursively()
+    }
+
+    /** gh, brought by the app, is signed in with the app's connection: it finds the key where its own sign-in puts it. */
+    @Test fun ghIsSignedInWithTheApp() {
+        val dir = Files.createTempDirectory("signed").toFile()
+        val gitHub = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/user") { x -> val b = "{\"login\":\"pv-ada\",\"id\":7}".toByteArray(); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) } }
+            start()
+        }
+        val computer = object : Computer by Windows { override val path get() = System.getenv("SystemRoot") + "\\System32"; override val own get() = dir; override val ghSettings get() = File(dir, "gh settings") }
+        try {
+            val app = GitHub(File(dir, "github"), computer, "http://127.0.0.1:${gitHub.address.port}")
+            kotlinx.coroutines.runBlocking { assertTrue(app.accepted("gho_notARealOne123")); app.signInGh() }
+            // As in the app's terminal: no path to it is given.
+            fun gh(vararg args: String) = ProcessBuilder(listOf("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "gh " + args.joinToString(" "))).redirectErrorStream(true).apply {
+                environment() -= setOf("GH_TOKEN", "GITHUB_TOKEN")
+                environment().keys.removeAll { it.equals("PATH", true) }
+                environment() += computer.using(null) + ("GH_CONFIG_DIR" to computer.ghSettings.path)
+            }.start().let { p -> p.outputStream.close(); p.inputStream.bufferedReader().readText().trim().also { p.waitFor() } }
+            assertEquals("gho_notARealOne123", gh("auth", "token"))
+            assertEquals("gho_notARealOne123", gh("auth", "token", "--user", "pv-ada"))
+            assertTrue(File(dir, "gh settings/hosts.yml").readText().let { "pv-ada" in it && "gho_" !in it })
+            // The way out is gh's own.
+            gh("auth", "logout", "--hostname", "github.com").let { assertTrue(it, "Logged out" in it) }
+        } finally { gitHub.stop(0); dir.deleteRecursively() }
     }
 
     /** What is installed while the app is open is found by the next terminal. */

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -26,6 +27,8 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     }
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
+    // Connected by an earlier version, which left gh out.
+    init { scope.launch { github.signInGh() } }
     val assistants = Assistants(this)
     val auto = AutoRuns(library, cells, computer.own, scope, assistants::works) { it in assistants.choices.value.freely }
     val updates = Updates(computer)

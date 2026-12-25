@@ -189,6 +189,33 @@ class GitHubTest {
         with("good", "http://127.0.0.1:1").let { assertTrue(runCatching { runBlocking { it.connect {} } }.isFailure); assertNull(it.login.value); assertEquals(listOf("fill"), asks.readLines()) }
     }
 
+    /** gh is signed in with the app, and a sign-in of the user's that works is left alone. */
+    @Test fun ghIsSignedInUnlessItIsAlready() {
+        org.junit.Assume.assumeTrue(File("/bin/sh").canExecute())
+        val bin = tmp.newFolder(); val settings = File(tmp.root, "ghs"); val hosts = File(settings, "hosts.yml")
+        val said = HashMap<String, String>()
+        val mine = object : Computer by computer {
+            override val path get() = bin.path
+            override val ghSettings get() = settings
+            override fun remember(name: String, user: String, secret: String): Boolean { said[name] = secret; return true }
+        }
+        fun has(token: String) = File(bin, "gh").apply { writeText("#!/bin/sh\n[ \"\$2\" = token ] && echo '$token'\n"); setExecutable(true) }
+        val g = GitHub(File(tmp.root, "gh-own/github"), mine, "http://127.0.0.1:${server.address.port}", "x")
+        fun signs() { said.clear(); runBlocking { g.signInGh() } }
+        has("none"); signs(); assertTrue(said.isEmpty() && !hosts.exists()) // not connected
+        assertTrue(runBlocking { g.accepted("good") })
+        signs()
+        assertEquals(mapOf("gh:github.com:ada" to "good", "gh:github.com:" to "good"), said)
+        val ours = "github.com:\n    git_protocol: https\n    users:\n        ada:\n    user: ada\n"
+        assertEquals(ours, hosts.readText())
+        has("good"); signs(); assertTrue(said.isEmpty())
+        // Another host's stays; github.com's that no longer works is replaced.
+        hosts.writeText("ghe.example.com:\n    user: a\n" + ours.replace("ada", "old") + "z.example.com:\n    user: b\n")
+        has("old"); signs()
+        assertEquals("ghe.example.com:\n    user: a\nz.example.com:\n    user: b\n$ours", hosts.readText())
+        assertEquals("good", said["gh:github.com:"])
+    }
+
     @Test fun whyNotIsSaid() {
         val g = gitHub(); assertTrue(runBlocking { g.accepted("good") })
         assertEquals("You can’t save to grace/hers. Choose a repository of yours.", failing { g.saves("grace/hers") })
