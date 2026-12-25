@@ -8,8 +8,8 @@ $id = Get-Content (Join-Path $PSScriptRoot "identity.json") -Raw | ConvertFrom-J
 $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
 $signed = Join-Path $env:RUNNER_TEMP "signed.msix"; Copy-Item $Package $signed -Force
 $c = New-SelfSignedCertificate -Type Custom -Subject $id.publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-$cer = Join-Path $env:RUNNER_TEMP "try.cer"; Export-Certificate $c -FilePath $cer | Out-Null
-Import-Certificate $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+$cer = Join-Path $env:RUNNER_TEMP "try.cer"; Export-Certificate -Cert $c -FilePath $cer | Out-Null
+Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 & $kit.FullName sign /fd SHA256 /sha1 $c.Thumbprint $signed; if ($LASTEXITCODE) { throw "It wasn't signed" }
 Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
 $bad = 0
