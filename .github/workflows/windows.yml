@@ -15,7 +15,7 @@ jobs:
       - uses: ./.github/actions/build
         with:
           system: windows
-          pack: packageExe
+          pack: packageSetup
           app: windows/build/compose/binaries/main/app/Pervestiga/Pervestiga.exe
       - uses: actions/upload-artifact@v4
         with:
@@ -43,7 +43,7 @@ jobs:
           $new = Get-ChildItem windows/build/compose/binaries/main/exe/*.exe | Select-Object -First 1
           Copy-Item $new "$env:RUNNER_TEMP/New-Setup.exe"
           $env:PV_VERSION = "0.0.9"
-          ./gradlew :windows:packageExe; if ($LASTEXITCODE) { exit 1 }
+          ./gradlew :windows:packageSetup; if ($LASTEXITCODE) { exit 1 }
           Copy-Item (Get-ChildItem windows/build/compose/binaries/main/exe/*0.0.9.exe) "$env:RUNNER_TEMP/Old-Setup.exe" -Force
       - name: Set it up, update it, remove it
         shell: pwsh

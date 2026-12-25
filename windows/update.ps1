@@ -41,7 +41,8 @@ Say "The notes' $before files are all there ($after)" ($before -gt 0 -and $befor
 
 $step = "21"; Write-Host "`n== Setting it up opens it"
 Set-Up $Old @()
-Say "It opened by itself" (Front-App 40)
+$there = Front-App 40; Say "It opened by itself" $there
+if (-not $there) { Open-App }
 Say "It is $OldVersion ($(Version))" ((Version) -eq $OldVersion)
 Say "It has its shortcuts" ((Shortcuts).Count -ge 2)
 Picture "$step-opened"
