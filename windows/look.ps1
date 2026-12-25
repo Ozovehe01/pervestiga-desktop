@@ -17,7 +17,7 @@ function Picture($name) {
     $i.Save((Join-Path $To "$name.png")); $g.Dispose(); $i.Dispose()
 }
 # The keys go down and up one after the other, as a hand presses them. SendKeys sends all of them in the same instant, and then
-# about one Ctrl in forty was lost on the way to the app; of 120 pressed this way, none was.
+# a Ctrl is lost now and then: 3 of 120 in the app, 8 of 480 in Windows' own text box. Of 120 pressed this way, none was.
 Add-Type -Name Hand -Namespace Look -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint key, uint kind);
