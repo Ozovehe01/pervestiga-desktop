@@ -71,7 +71,7 @@ fun GitHubDialog(desk: Desk) {
                 if (who == null) {
                     val now = code
                     if (now == null) {
-                        Text("Let Pervestiga read and write your repositories. The connection is kept on this computer, and works in the terminal too.", style = Type.sm, color = t.muted)
+                        Text("GitHub isn’t connected yet. Connect it to save this note to your repositories. The connection is kept on this computer, and works in the terminal too.", style = Type.sm, color = t.muted)
                         FilledBtn("Connect GitHub", { connect() }, Modifier.padding(top = 16.dp), enabled = !connecting && github.connects, small = true)
                     } else {
                         Text("Enter this code on GitHub, then choose Authorize. GitHub’s page names its own program, GitHub CLI.", style = Type.sm, color = t.muted)
