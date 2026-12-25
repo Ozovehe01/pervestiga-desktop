@@ -34,6 +34,9 @@ object Windows : Computer {
         val temp = File(own.parentFile, "temp").apply { mkdirs() }
         temp.listFiles().orEmpty().filter { it.lastModified() < System.currentTimeMillis() - 2 * 86_400_000L }.forEach { it.deleteRecursively() }
         System.setProperty("java.io.tmpdir", temp.path)
+        // Java's connections (HttpClient, any Selector) begin with one to itself, through a file in the temporary folder that a
+        // packaged app can make but not reach. Where it can't be made, Java takes 127.0.0.1 for it.
+        System.setProperty("jdk.net.unixdomain.tmpdir", File(temp, "none").path)
         if (own.exists()) return
         val coming = File(own.parentFile, "coming").apply { deleteRecursively() }
         File(local, "Pervestiga").listFiles().orEmpty().filter { it.name !in setOf("python", "programs", "updates", "commands", "jobs") }.forEach { it.copyRecursively(File(coming, it.name), overwrite = true) { _, _ -> OnErrorAction.SKIP } }
