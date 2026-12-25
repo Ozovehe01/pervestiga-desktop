@@ -32,6 +32,8 @@ data class Settings(
     val folded: Set<String> = emptySet(),
     /** The user is asked before a cell runs in the cloud. */
     val askCloud: Boolean = true,
+    /** A new version is downloaded as soon as it is out. */
+    val updates: Boolean = true,
 )
 
 class SettingsFile(private val file: File) {

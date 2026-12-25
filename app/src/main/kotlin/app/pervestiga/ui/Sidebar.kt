@@ -47,6 +47,7 @@ import app.pervestiga.core.search
 import app.pervestiga.core.searchHit
 import app.pervestiga.core.searchTerms
 import app.pervestiga.desktop.Release
+import app.pervestiga.desktop.Updates
 
 private sealed interface Asked {
     data object NewProject : Asked
@@ -66,7 +67,7 @@ fun FoldedSidebar(desk: Desk) {
             IconBtn(Icons.Search, "Search notes  Ctrl Shift F", desk::find)
             IconBtn(Icons.Plus, "New note  Ctrl N", { desk.newNote(desk.page?.let { data.notes[it.id]?.projectId }) })
             Spacer(Modifier.weight(1f))
-            desk.newer?.let { v -> desk.bench.computer.release?.let { r -> IconBtn(Icons.Download, "Version $v is out. Download", { openOutside(r.installer) }) } }
+            Update(desk) { said, does, act -> if (does != null) IconBtn(Icons.Download, "$said. $does", act) }
             SettingsMenu(desk)
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(t.line))
@@ -138,10 +139,10 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                 if (data.notes.isEmpty() && data.projects.isEmpty()) item { Muted("No notes yet.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = t.faint) }
             }
         }
-        desk.newer?.let { v ->
+        Update(desk) { said, does, act ->
             Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Version $v is out", Modifier.weight(1f), style = Type.xs, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                desk.bench.computer.release?.let { r -> TextBtn("Download", { openOutside(r.installer) }, strong = true) }
+                Text(said, Modifier.weight(1f), style = Type.xs, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (does != null) TextBtn(does, act, strong = true)
             }
         }
     }
@@ -230,9 +231,23 @@ private fun SettingsMenu(desk: Desk) {
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })
+            if (desk.bench.computer.release != null) MenuRow("Download updates automatically", { desk.set { it.copy(updates = !it.updates) } }, chosen = desk.settings.updates)
             Release.VERSION?.let { Text("Version $it", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint) }
         }
         if (keys) Keys { keys = false }
+    }
+}
+
+/** The app's new version: what is said of it, and what there is to do. One that is downloaded on its own is quiet until it is here. */
+@Composable
+private fun Update(desk: Desk, show: @Composable (said: String, does: String?, act: () -> Unit) -> Unit) {
+    val now by desk.bench.updates.now.collectAsState()
+    when (val u = now) {
+        null -> Unit
+        is Updates.Out -> show("Version ${u.version} is out", "Download") { desk.download(u.version) }
+        is Updates.Coming -> if (!desk.settings.updates || u.asked) show("Downloading ${u.version}, ${(u.part * 100).toInt()}%", null) {}
+        is Updates.Ready -> show("Version ${u.version} is ready", "Restart") { desk.restarting = true }
+        is Updates.Failed -> show("Version ${u.version} wasn’t installed", "Download") { desk.bench.computer.release?.let { openOutside(it.installer) } }
     }
 }
 

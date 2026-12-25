@@ -52,8 +52,17 @@ interface Computer {
     /** Gives the frame the system draws around a window the window's own colours, as 0xRRGGBB. */
     fun frame(window: java.awt.Window, ground: Int, ink: Int, dark: Boolean) {}
 
+    /** Only the app itself gets into its installed folder: what comes with it is run from a copy. */
+    val closed: Boolean get() = false
+
     /** Where this system's app is released, once it is. */
     val release: Release? get() = null
+
+    /** The connection is one the user pays for by the amount, as far as the system knows. */
+    fun metered(): Boolean = false
+
+    /** Starts [setup], which installs [version] once this app has ended, and opens it. Where that fails, [failed] says so and what is there is opened. */
+    fun install(setup: File, version: String, failed: File) {}
 
     /** What the system calls the place deleted files go to. */
     val bin: String get() = "Trash"

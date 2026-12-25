@@ -52,7 +52,11 @@ fun pervestiga(computer: Computer, args: Array<String> = emptyArray()) {
             var asking by remember { mutableStateOf(false) }
             fun quit() {
                 desk.set { it.copy(large = at.placement == WindowPlacement.Maximized).let { n -> if (n.large) n else n.copy(width = at.size.width.value, height = at.size.height.value, x = at.position.x.value.takeIf { v -> !v.isNaN() }, y = at.position.y.value.takeIf { v -> !v.isNaN() }) } }
-                scope.launch { withTimeoutOrNull(8_000) { desk.end() }; exitApplication() }
+                scope.launch {
+                    withTimeoutOrNull(8_000) { desk.end() }
+                    if (desk.restarting) (bench.updates.now.value as? Updates.Ready)?.let { runCatching { bench.updates.install(it) } }
+                    exitApplication()
+                }
             }
             Window(
                 onCloseRequest = { if (bench.busy) asking = true else quit() }, state = at, icon = remember { markPainter() },
@@ -65,8 +69,12 @@ fun pervestiga(computer: Computer, args: Array<String> = emptyArray()) {
                 }
                 val front = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
                 LaunchedEffect(front) { bench.sync.near = front }
+                LaunchedEffect(desk.restarting) { if (desk.restarting) if (bench.busy) asking = true else quit() }
                 window.Content(this@Window.window)
-                if (asking) PervestigaTheme { ConfirmDialog("A program or a cell is still running. Closing Pervestiga stops it.", "Close Pervestiga?", "Close") { asking = false; if (it) quit() } }
+                if (asking) PervestigaTheme { ConfirmDialog(
+                    if (desk.restarting) "A program or a cell is still running. Restarting Pervestiga stops it." else "A program or a cell is still running. Closing Pervestiga stops it.",
+                    if (desk.restarting) "Restart Pervestiga?" else "Close Pervestiga?", if (desk.restarting) "Restart" else "Close",
+                ) { asking = false; if (it) quit() else desk.restarting = false } }
             }
         }
     }

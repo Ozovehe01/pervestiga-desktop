@@ -13,8 +13,7 @@ Pervestiga/Project/Note/
 ```
 
 Your notes stay on your computer, and a note is yours to copy, move, or keep in git. No account is needed for notes, cells
-and the terminal. By itself the app goes online for two things: Python and the packages you install, and, when it starts, to
-see whether there is a newer version.
+and the terminal. By itself the app goes online for two things: Python and the packages you install, and its own updates.
 
 A cell can also run in the cloud, on a GPU or in R, Julia, C, C++, Fortran or MATLAB. For that you sign in, and the cell's
 code is sent to Pervestiga. What it prints and makes comes back into the note's folder.
@@ -38,7 +37,10 @@ and files over 100 MB are left out.
 (Windows 10 or 11, 64-bit). It installs for you alone and needs no administrator. The installer isn’t signed yet, so
 Windows may say that it protected your PC: choose **More info**, then **Run anyway**.
 
-Mac and Linux come later.
+The app downloads a new version by itself and installs it when you choose **Restart** in its notice. On a metered connection
+it asks before it downloads, and you can turn this off in Settings.
+
+Your notes stay in the `Pervestiga` folder if you remove the app. Mac and Linux come later.
 
 ## How the repository is laid out
 
@@ -64,6 +66,9 @@ cd pervestiga-desktop
 ./gradlew :windows:run     # or :mac:run, or :linux:run
 ./gradlew :windows:test
 ```
+
+Each release is set up, updated and removed on Windows before it goes out (`windows/update.ps1`). `windows/store/` makes the
+Microsoft Store’s package of the same app and says how it is sent in.
 
 `pervestiga --check result.txt` tells whether an installed app works on a computer: it runs a cell and a command in a
 terminal, away from your notes, and writes what came of it.

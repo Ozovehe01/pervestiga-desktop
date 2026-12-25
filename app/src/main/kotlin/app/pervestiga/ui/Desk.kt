@@ -39,8 +39,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var problem by mutableStateOf<String?>(null)
     /** What was done, where that can't be seen by itself. */
     var told by mutableStateOf<String?>(null)
-    /** The newer version that is out. */
-    var newer by mutableStateOf<String?>(null); private set
+    /** The app closes for its new version, which is then installed and opened. */
+    var restarting by mutableStateOf(false)
     /** The search is to have the keys. */
     var finding by mutableStateOf(false)
     /** A new note's title is there to be written at once. */
@@ -114,7 +114,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     /** The first look at the notes. */
     suspend fun begin() {
-        ui.launch { newer = bench.computer.release?.newer() }
+        ui.launch { while (true) { bench.updates.look(settings.updates); delay(4 * 3_600_000L) } }
         library.open()
         bench.cells.resume()
         bench.sync.begin()
@@ -269,6 +269,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account."; const val SHARE = "Sign in to share a note." }
 
     /** The window closes. */
+    fun download(version: String) { ui.launch { try { bench.updates.bring(version) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { problem = "The update couldn’t be downloaded. Check your connection and try again." } } }
+
     suspend fun end() {
         page?.write()
         page?.let { library.inStep(it.id) }

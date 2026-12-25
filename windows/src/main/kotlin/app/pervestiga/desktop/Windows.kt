@@ -7,15 +7,42 @@ import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.ptr.IntByReference
 import java.io.File
 
-fun main(args: Array<String>) = pervestiga(Windows, args)
+fun main(args: Array<String>) {
+    if (Windows.closed) Windows.settleIn()
+    pervestiga(Windows, args)
+}
 
 object Windows : Computer {
-    override val own = File(System.getenv("LOCALAPPDATA") ?: (System.getProperty("user.home") + "\\AppData\\Local"), "Pervestiga")
+    private val local = File(System.getenv("LOCALAPPDATA") ?: (System.getProperty("user.home") + "\\AppData\\Local"))
+    /** The app's name as a package, where it came from the Microsoft Store. */
+    private val packaged: String? = runCatching {
+        val size = IntByReference(256)
+        val name = CharArray(size.value)
+        if (Native.load("kernel32", Kernel::class.java).GetCurrentPackageFamilyName(size, name) == 0) Native.toString(name) else null
+    }.getOrNull()
+    /**
+     * What a packaged app writes in AppData is seen by nobody else, and so not by the cells and terminals it starts. The
+     * folder Windows keeps for its package is a real one.
+     */
+    override val own = if (packaged != null) File(local, "Packages\\$packaged\\LocalState\\Pervestiga") else File(local, "Pervestiga")
+    override val closed get() = packaged != null
+
+    /** The packaged app's first start: temporary files are where its programs see them, and what the downloaded app knew comes along. */
+    internal fun settleIn() {
+        val temp = File(own.parentFile, "temp").apply { mkdirs() }
+        temp.listFiles().orEmpty().filter { it.lastModified() < System.currentTimeMillis() - 2 * 86_400_000L }.forEach { it.deleteRecursively() }
+        System.setProperty("java.io.tmpdir", temp.path)
+        if (own.exists()) return
+        val coming = File(own.parentFile, "coming").apply { deleteRecursively() }
+        File(local, "Pervestiga").listFiles().orEmpty().filter { it.name !in setOf("python", "programs", "updates", "commands", "jobs") }.forEach { it.copyRecursively(File(coming, it.name), overwrite = true) { _, _ -> OnErrorAction.SKIP } }
+        if (coming.exists()) coming.renameTo(own)
+    }
     override val programs = "Scripts"
     override val python = "Scripts\\python.exe"
     override fun program(name: String) = "$name.exe"
     override val bin = "Recycle Bin"
-    override val release = Release("https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows", "Pervestiga-Setup.exe")
+    /** The Store updates its own. */
+    override val release = if (packaged != null) null else Release("https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows", "Pervestiga-Setup.exe")
 
     /** PowerShell: the new one where it is installed, else the one Windows has. It takes PATH as it is given, so nothing has to be run first. */
     override fun shell(environment: File?, work: File): ShellStart {
@@ -64,7 +91,10 @@ object Windows : Computer {
     private val hearsStop by lazy { runCatching { Native.load("kernel32", Kernel::class.java).SetConsoleCtrlHandler(null, false) } }
 
     @Suppress("FunctionName")
-    private interface Kernel : Library { fun SetConsoleCtrlHandler(handler: Pointer?, add: Boolean): Boolean }
+    private interface Kernel : Library {
+        fun SetConsoleCtrlHandler(handler: Pointer?, add: Boolean): Boolean
+        fun GetCurrentPackageFamilyName(size: IntByReference, name: CharArray): Int
+    }
 
     /** Windows 11 takes the colours; Windows 10 only whether they are dark. */
     override fun frame(window: java.awt.Window, ground: Int, ink: Int, dark: Boolean) {
@@ -85,6 +115,44 @@ object Windows : Computer {
     /** By Windows itself, with the user's own sign-in to it (DPAPI). */
     override fun sealed(bytes: ByteArray): ByteArray = Crypt32Util.cryptProtectData(bytes)
     override fun unsealed(bytes: ByteArray): ByteArray = Crypt32Util.cryptUnprotectData(bytes)
+
+    /** Windows' own mark on a connection ("Set as metered connection", or a phone's hotspot). Only the PowerShell that comes with Windows can ask for it. */
+    override fun metered() = runCatching {
+        val p = ProcessBuilder(
+            "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+            "${'$'}n = [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]; [string]${'$'}n::GetInternetConnectionProfile().GetConnectionCost().NetworkCostType",
+        ).redirectErrorStream(true).start()
+        p.outputStream.close()
+        val said = p.inputStream.use { it.readAllBytes() }.decodeToString().trim()
+        said == "Fixed" || said == "Variable"
+    }.getOrDefault(false)
+
+    /**
+     * By a PowerShell of Windows' own that goes on when this app ends. It isn't in the app's folder, which goes with the old
+     * version. The installer shows how far it is, and opens the app (windows/build.gradle.kts).
+     */
+    override fun install(setup: File, version: String, failed: File) {
+        val app = System.getProperty("jpackage.app-path") ?: return
+        val page = release?.installer ?: return
+        failed.delete()
+        val p = ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ". ([scriptblock]::Create(${'$'}env:PV_UPDATE))")
+        p.directory(setup.parentFile)
+        p.redirectErrorStream(true).redirectOutput(File(setup.parentFile, "log.txt"))
+        p.environment().keys.removeAll { it.startsWith("_JPACKAGE") } // what the app's starter leaves for itself
+        p.environment() += mapOf("PV_UPDATE" to INSTALL, "PV_APP" to app, "PV_SETUP" to setup.path, "PV_FAILED" to failed.path, "PV_VERSION" to version, "PV_PAGE" to page, "PV_ID" to ProcessHandle.current().pid().toString())
+        p.start()
+    }
+    private val INSTALL = """
+        ${'$'}app = ${'$'}env:PV_APP; ${'$'}setup = ${'$'}env:PV_SETUP; ${'$'}failed = ${'$'}env:PV_FAILED; ${'$'}version = ${'$'}env:PV_VERSION; ${'$'}page = ${'$'}env:PV_PAGE; ${'$'}id = ${'$'}env:PV_ID
+        Get-ChildItem env:PV_* | Remove-Item
+        Wait-Process -Id ${'$'}id -Timeout 60 -ErrorAction SilentlyContinue
+        ${'$'}code = -1
+        try { ${'$'}i = Start-Process ${'$'}setup -ArgumentList '/passive', '/norestart' -PassThru; ${'$'}null = ${'$'}i.Handle; ${'$'}i.WaitForExit(); ${'$'}code = ${'$'}i.ExitCode } catch { ${'$'}_ }
+        "The installer ended with ${'$'}code"
+        if (${'$'}code -in 0, 3010) { foreach (${'$'}n in 1..15) { if (Get-Process Pervestiga -ErrorAction SilentlyContinue) { exit }; Start-Sleep 1 } }
+        else { Set-Content ${'$'}failed "${'$'}version ${'$'}code" }
+        if (Test-Path ${'$'}app) { Start-Process ${'$'}app -WorkingDirectory (Split-Path ${'$'}app) } else { Start-Process ${'$'}page }
+    """.trimIndent()
 
     override fun reveal(file: File) {
         ProcessBuilder(if (file.isDirectory) listOf("explorer.exe", file.path) else listOf("explorer.exe", "/select,", file.path)).start()

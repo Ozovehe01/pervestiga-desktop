@@ -1,3 +1,6 @@
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 // Pervestiga for Windows: an installer for one person's account, which needs no administrator.
@@ -25,12 +28,36 @@ extra["uv"] = mapOf(
 )
 apply(from = rootProject.file("gradle/uv.gradle.kts"))
 
+// The installer is jpackage's own, and does two things more: it asks an app that is open to close, before anything is replaced or
+// removed, and opens the app when it is done (not where it was told to be silent).
+val installer by tasks.registering {
+    val to = layout.buildDirectory.dir("installer")
+    outputs.dir(to)
+    doLast {
+        val own = Files.readString(Path.of(URI("jrt:/jdk.jpackage/jdk/jpackage/internal/resources/main.wxs")))
+        val end = "</Product>"
+        check(own.split(end).size == 2) { "jpackage's installer isn't as it was" }
+        val more = """
+            <util:CloseApplication Id="PvClose" Target="Pervestiga.exe" CloseMessage="yes" RebootPrompt="no" Timeout="20" />
+            <CustomAction Id="PvOpen" Directory="INSTALLDIR" ExeCommand="&quot;[INSTALLDIR]Pervestiga.exe&quot;" Return="asyncNoWait" />
+            <InstallExecuteSequence>
+              <Custom Action="WixCloseApplications" Before="RemoveExistingProducts" />
+              <Custom Action="PvOpen" After="InstallFinalize">NOT REMOVE AND UILevel &gt;= 3</Custom>
+            </InstallExecuteSequence>
+        """.trimIndent()
+        to.get().file("main.wxs").asFile.writeText(own.replace(end, more + "\n" + end))
+    }
+}
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
+    if (targetFormat == TargetFormat.Exe) { dependsOn(installer); freeArgs.addAll("--resource-dir", layout.buildDirectory.dir("installer").get().asFile.path) }
+}
+
 compose.desktop.application {
     mainClass = "app.pervestiga.desktop.WindowsKt"
     nativeDistributions {
         targetFormats(TargetFormat.Exe)
         packageName = "Pervestiga"
-        packageVersion = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        packageVersion = System.getenv("PV_VERSION") ?: "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         vendor = "Pervestiga"
         modules("java.net.http", "java.management", "java.security.jgss", "java.sql") // Net.kt; the others are what git needs (jdeps says which)
         description = "A lab notebook on your own computer"

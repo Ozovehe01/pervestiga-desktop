@@ -28,12 +28,72 @@ jobs:
       - name: Use it
         shell: pwsh
         run: windows/look.ps1 "$env:LOCALAPPDATA\PervestigaApp\Pervestiga.exe" "$env:RUNNER_TEMP\pictures"
+      # The app as it is, for the Store's package.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: windows/build/compose/binaries/main/app/Pervestiga
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      # An installer of an older version, made of the same app: the released one may be from before the app updated itself.
+      - name: Make an older one
+        shell: pwsh
+        run: |
+          $new = Get-ChildItem windows/build/compose/binaries/main/exe/*.exe | Select-Object -First 1
+          Copy-Item $new "$env:RUNNER_TEMP/New-Setup.exe"
+          $env:PV_VERSION = "0.0.9"
+          ./gradlew :windows:packageExe; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item (Get-ChildItem windows/build/compose/binaries/main/exe/*0.0.9.exe) "$env:RUNNER_TEMP/Old-Setup.exe" -Force
+      - name: Set it up, update it, remove it
+        shell: pwsh
+        run: windows/update.ps1 "$env:RUNNER_TEMP\Old-Setup.exe" 0.0.9 "$env:RUNNER_TEMP\New-Setup.exe" "0.1.$env:GITHUB_RUN_NUMBER" "$env:RUNNER_TEMP\pictures"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pictures
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
+
+  # The Microsoft Store's package. What is wrong with it doesn't hold back the installer.
+  store:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: app-image }
+      - name: Pack it
+        shell: pwsh
+        run: windows/store/pack.ps1 "$PWD\app-image" "0.1.$env:GITHUB_RUN_NUMBER" "$env:RUNNER_TEMP\Pervestiga.msix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pervestiga-store
+          path: ${{ runner.temp }}/Pervestiga.msix
+      - name: Install it, use it, remove it
+        shell: pwsh
+        run: windows/store/try.ps1 "$env:RUNNER_TEMP\Pervestiga.msix" "$env:RUNNER_TEMP\pictures"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-store
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+      # The Store's own test, as it runs it on what is sent in.
+      - name: The Store's test
+        if: always()
+        shell: pwsh
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $kit)) { Write-Host "It isn't on this computer."; exit 0 }
+          $report = "$env:RUNNER_TEMP\report.xml"
+          & $kit reset | Out-Null
+          & $kit test -appxpackagepath "$env:RUNNER_TEMP\signed.msix" -reportoutputpath $report | Select-Object -Last 15
+          if (-not (Test-Path $report)) { exit 1 }
+          $r = [xml](Get-Content $report)
+          Write-Host "Overall: $($r.REPORT.OVERALL_RESULT)"
+          $r.SelectNodes("//TEST") | Where-Object { $_.RESULT.InnerText -ne "PASS" } | ForEach-Object { Write-Host "$($_.RESULT.InnerText): $($_.NAME) (optional: $($_.OPTIONAL))"; $_.SelectNodes("MESSAGES/MESSAGE") | Select-Object -First 8 | ForEach-Object { Write-Host "    $($_.TEXT)" } }
 
   # What main has is what people get: the newest installer, always under the same address.
   release:
@@ -60,6 +120,8 @@ jobs:
           else
             gh release create windows --target "$GITHUB_SHA" --title "Pervestiga for Windows $VERSION" --notes-file notes.md
           fi
-          # The version last: an app that reads it finds the installer there.
+          # The version last: an app that reads it finds the installer there, and what it has to add up to.
+          sha256sum Pervestiga-Setup.exe > Pervestiga-Setup.exe.sha256
           gh release upload windows Pervestiga-Setup.exe --clobber
+          gh release upload windows Pervestiga-Setup.exe.sha256 --clobber
           gh release upload windows version.txt --clobber

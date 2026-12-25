@@ -28,6 +28,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
     val assistants = Assistants(this)
+    val updates = Updates(computer)
     val settings = SettingsFile(File(computer.own, "settings.json"))
 
     /** Notes whose folders are on their way to another name or place: no terminal is opened in them meanwhile. */
@@ -87,10 +88,10 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     }
 }
 
-/** A program that comes with the app. The installers don't keep what makes it one, so it is run from the app's own folder. */
+/** A program that comes with the app. Where its installer doesn't keep what makes it one, or nothing else gets to it, it is run from the app's own folder. */
 private fun program(computer: Computer, name: String): File {
     val came = File(System.getProperty("compose.application.resources.dir") ?: ".", computer.program(name))
-    if (came.canExecute() || !came.isFile) return came
+    if (!came.isFile || came.canExecute() && !computer.closed) return came
     val to = File(computer.own, "programs/${came.name}")
     if (to.length() != came.length() || to.lastModified() != came.lastModified()) {
         to.parentFile.mkdirs()
