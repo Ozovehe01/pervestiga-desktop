@@ -172,12 +172,13 @@ class Sync(
     private suspend fun forget(id: String) { rows("PATCH", "notes?id=eq.$id", buildJsonObject { put("deleted_at", Instant.now().toString()) }) }
 
     /** A note of the account's that isn't on this computer. */
-    data class There(val id: String, val title: String, val updatedAt: String)
+    data class There(val id: String, val title: String, val project: String?)
 
     suspend fun there(): List<There> {
         val here = library.data.value.notes.keys
-        return notes(rows("GET", "notes?select=id,user_id,title,created_at,updated_at,parent_id&deleted_at=is.null&order=updated_at.desc"))
-            .filter { it.id !in here && !(it.parentId != null && it.title == MEMORY_TITLE) }.map { There(it.id, displayTitle(it.title), it.updatedAt) }
+        val projects = projects().associate { it.id to it.name }
+        return notes(rows("GET", "notes?select=id,user_id,title,created_at,updated_at,parent_id,project_id&deleted_at=is.null&order=updated_at.desc"))
+            .filter { it.id !in here && !(it.parentId != null && it.title == MEMORY_TITLE) }.map { There(it.id, displayTitle(it.title), projects[it.projectId]) }.sortedWith(compareBy(nullsLast()) { it.project })
     }
 
     /** Brings a note of the account's here. It syncs from then on. */
@@ -185,7 +186,7 @@ class Sync(
         val who = account.who.value ?: throw NotSignedIn()
         if (id in library.data.value.notes) return on(listOf(id))
         one.withLock {
-            val n = notes(rows("GET", "notes?id=eq.$id")).firstOrNull() ?: throw FriendlyException("This note is no longer in your account.")
+            val n = notes(rows("GET", "notes?id=eq.$id")).firstOrNull() ?: throw FriendlyException("This note is no longer in the cloud.")
             val project = projects().firstOrNull { it.id == n.projectId }?.let { folder(it.name) }
             library.create(n.title, project, id)
             keep(id, Kept(who.id, project = project))
@@ -232,9 +233,9 @@ class Sync(
         val who = account.who.value
         if (read.all && who != null) for (id in library.data.value.notes.keys) if (!kept.containsKey(id)) { keep(id, Kept(who.id)); again += id }
         if (kept.isEmpty()) return true
-        if (who == null) { kept.keys.forEach { now(it, State.Waiting("Sign in to sync")) }; return true }
+        if (who == null) { kept.keys.forEach { now(it, State.Waiting("Sign in to save to cloud")) }; return true }
         val mine = kept.filterValues { it.account == who.id }.keys
-        (kept.keys - mine).forEach { now(it, State.Waiting("Syncs with another account")) }
+        (kept.keys - mine).forEach { now(it, State.Waiting("In another account’s cloud")) }
         if (mine.isEmpty()) return true
         val asking = ask
         var todo = mine.filter { it in again || ahead(library.data.value, it) }
@@ -277,8 +278,8 @@ class Sync(
     }
 
     private fun why(e: Exception): String = when {
-        e is Refused && e.code == "23514" -> "This note is too large to sync"
-        e is IOException -> "No connection. It syncs when there is one"
+        e is Refused && e.code == "23514" -> "This note is too large for the cloud"
+        e is IOException -> "Saves when online"
         else -> said(e, "save").trimEnd('.')
     }
 
@@ -289,7 +290,7 @@ class Sync(
         repeat(4) {
             try { return once(id) } catch (_: Moved) { delay(200) }
         }
-        throw FriendlyException("Being changed on another device. It syncs in a moment")
+        throw FriendlyException("Being changed on another device. It saves in a moment")
     }
 
     private suspend fun once(id: String) {
@@ -305,12 +306,12 @@ class Sync(
             if (k.note != null) {
                 drop(id)
                 if (read.all) remember(read.copy(all = false))
-                library.said.update { it + (id to (it[id].orEmpty() + "This note was deleted from your account. It is still on this computer, and no longer syncs.")) }
+                library.said.update { it + (id to (it[id].orEmpty() + "This note was deleted from the cloud. It is still on this computer.")) }
                 return
             }
             if (found != null) rows("PATCH", "notes?id=eq.$id", buildJsonObject { put("deleted_at", JsonNull) }) // chosen again
         }
-        if (found != null) k = takeIn(id, k, found, cells(rows("GET", "cells?note_id=eq.$id&order=position,created_at,id&limit=1000")).also { if (it.size == 1000) throw FriendlyException("This note has too many cells to sync") })
+        if (found != null) k = takeIn(id, k, found, cells(rows("GET", "cells?note_id=eq.$id&order=position,created_at,id&limit=1000")).also { if (it.size == 1000) throw FriendlyException("This note has too many cells for the cloud") })
         send(id, k, who)
     }
 

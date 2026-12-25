@@ -63,7 +63,7 @@ private const val UNCONFIRMED = "Confirm your email first. Open the link we sent
 @Composable
 fun SignInScreen(account: Account, why: String, onDone: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf(if (account.who.value != null) Step.Name else Step.In) }
+    var step by remember { mutableStateOf(if (account.who.value != null) Step.Name else if (why == Desk.STORE) Step.New else Step.In) }
     var who by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -116,7 +116,7 @@ fun SignInScreen(account: Account, why: String, onDone: (Boolean) -> Unit) {
         Column((if (wide) Modifier.width(FORM).fillMaxHeight() else Modifier.fillMaxSize()).verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 40.dp)) {
             Logo(height = 17.dp)
             Column(Modifier.padding(top = top).width(380.dp)) {
-                Text(when (step) { Step.In -> "Sign in"; Step.New -> "Create account"; Step.Name -> "Choose a username" }, style = Type.h1, color = t.fg)
+                Text(when (step) { Step.In -> "Sign in"; Step.New -> "Sign up"; Step.Name -> "Choose a username" }, style = Type.h1, color = t.fg)
                 Muted(if (step == Step.Name) "$USERNAME_HINT You can sign in with it." else why, Modifier.padding(top = 10.dp).height(44.dp))
                 if (step != Step.Name) {
                     Google(!busy) { google = true; doing("sign_in") { account.google(); signedIn() } }
@@ -130,7 +130,7 @@ fun SignInScreen(account: Account, why: String, onDone: (Boolean) -> Unit) {
                     UnderlineField(password, { password = it }, if (step == Step.In) "Password" else "Password (8+ characters)", Modifier.padding(top = 8.dp), keyboard = last, actions = enter, password = true)
                 }
                 Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    FilledBtn(when (step) { Step.In -> "Sign in"; Step.New -> "Create account"; Step.Name -> "Continue" }, ::submit, enabled = !busy, loading = busy && !google)
+                    FilledBtn(when (step) { Step.In -> "Sign in"; Step.New -> "Sign up"; Step.Name -> "Continue" }, ::submit, enabled = !busy, loading = busy && !google)
                     TextBtn("Cancel", { going?.cancel(); onDone(false) })
                 }
                 Box(Modifier.fillMaxWidth().padding(top = 16.dp).height(76.dp)) {
@@ -141,7 +141,7 @@ fun SignInScreen(account: Account, why: String, onDone: (Boolean) -> Unit) {
                     else if (s != null) Notice(s, onDismiss = { told = null }, error = false)
                 }
                 if (step != Step.Name) {
-                    TextBtn(if (step == Step.In) "Create an account" else "I have an account", { step = if (step == Step.In) Step.New else Step.In; problem = null; told = null }, enabled = !busy, strong = true)
+                    TextBtn(if (step == Step.In) "Sign up" else "I have an account", { step = if (step == Step.In) Step.New else Step.In; problem = null; told = null }, enabled = !busy, strong = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         TextBtn("Privacy", { openOutside(Site.ours.web + "/privacy") }, style = Type.xs)
                         TextBtn("Terms", { openOutside(Site.ours.web + "/terms") }, style = Type.xs)

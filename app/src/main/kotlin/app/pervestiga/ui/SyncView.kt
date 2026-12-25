@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -43,13 +44,13 @@ fun SyncLine(desk: Desk, noteId: String) {
     val states by desk.bench.sync.notes.collectAsState()
     var open by remember { mutableStateOf(false) }
     val s = states[noteId]
-    if (s == null) TextBtn("Sync this note", { desk.sync(noteId) }, style = Type.xs)
+    if (s == null) TextBtn("Save to cloud", { desk.sync(noteId) }, style = Type.xs)
     else Box {
-        val text = when (s) { Sync.State.Synced -> "Synced"; Sync.State.Syncing -> "Syncing…"; is Sync.State.Waiting -> s.why }
+        val text = when (s) { Sync.State.Synced -> "In cloud"; Sync.State.Syncing -> "Saving to cloud…"; is Sync.State.Waiting -> s.why }
         Text(text, Modifier.plainClick { open = true }.padding(vertical = 6.dp), style = Type.xs, color = if (s is Sync.State.Waiting) t.fg else t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Menu(open, { open = false }) {
-            if (desk.bench.account.who.collectAsState().value == null) MenuRow("Sign in", { open = false; desk.withAccount(Desk.SYNC) {} })
-            MenuRow("Turn off sync", { open = false; desk.unsyncing = noteId })
+            if (desk.bench.account.who.collectAsState().value == null) MenuRow("Sign in", { open = false; desk.withAccount(Desk.BACK) {} })
+            MenuRow("Stop saving to cloud", { open = false; desk.unsyncing = noteId })
         }
     }
 }
@@ -59,8 +60,8 @@ fun SyncLine(desk: Desk, noteId: String) {
 fun SyncDialogs(desk: Desk) {
     desk.syncing?.let { id ->
         ConfirmDialog(
-            "Its text, cells and results are kept in your Pervestiga account too, and stay the same on every device where you open it. The files in its data folder stay on this computer.",
-            "Sync this note?", "Sync",
+            "Its text, cells and results go there. The files in its data folder stay on this computer.",
+            "Save to Pervestiga cloud?", "Save",
         ) { desk.syncing = null; if (it) desk.bench.sync.on(listOf(id)) }
     }
     desk.unsyncing?.let { id -> UnsyncDialog(desk, id) { desk.unsyncing = null } }
@@ -72,15 +73,15 @@ private fun UnsyncDialog(desk: Desk, id: String, onClose: () -> Unit) {
     var delete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose, containerColor = t.bg, shape = Cut2xl,
-        title = { Text("Turn off sync for this note?", style = Type.xl, color = t.fg) },
+        title = { Text("Stop saving to cloud?", style = Type.xl, color = t.fg) },
         text = {
             Column(Modifier.width(400.dp)) {
-                Text("The note stays on this computer. Changes no longer go to your other devices, or to anyone you share it with.", style = Type.sm, color = t.muted)
-                Tick("Delete the copy in your account", delete, Modifier.padding(top = 14.dp)) { delete = it }
+                Text("The note stays on this computer. Your other devices no longer get its changes.", style = Type.sm, color = t.muted)
+                Tick("Delete it from the cloud", delete, Modifier.padding(top = 14.dp)) { delete = it }
                 Text("Ends its shared link too.", Modifier.padding(start = 24.dp, top = 3.dp), style = Type.xs, color = t.muted)
             }
         },
-        confirmButton = { TextBtn("Turn off", { desk.unsync(id, delete); onClose() }, strong = true) },
+        confirmButton = { TextBtn("Stop", { desk.unsync(id, delete); onClose() }, strong = true) },
         dismissButton = { TextBtn("Cancel", onClose, Modifier.padding(end = 12.dp)) },
     )
 }
@@ -105,24 +106,24 @@ private fun SyncList(desk: Desk, onClose: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onClose, containerColor = t.bg, shape = Cut2xl,
-        title = { Text("Sync", style = Type.xl, color = t.fg) },
+        title = { Text("Pervestiga cloud", style = Type.xl, color = t.fg) },
         text = {
             Column(Modifier.width(460.dp)) {
-                Tick("Sync all notes on this computer", all) { desk.bench.sync.everything(it) }
-                Text("Includes notes you add later. Files in a note’s data folder stay on this computer.", Modifier.padding(start = 24.dp, top = 3.dp), style = Type.xs, color = t.muted)
+                Tick("Save all projects and notes", all) { desk.bench.sync.everything(it) }
                 Row(Modifier.fillMaxWidth().padding(top = 22.dp).height(30.dp).bottomLine(t.line), verticalAlignment = Alignment.CenterVertically) {
-                    Text("In your account, not on this computer", Modifier.weight(1f), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.muted)
+                    Text("Only in the cloud", Modifier.weight(1f), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.muted)
                     if ((there?.size ?: 0) > 1) TextBtn("Download all", { bring(there.orEmpty()) }, style = Type.xs)
                 }
                 // Its room is there from the start: nothing moves when the list comes.
                 Box(Modifier.fillMaxWidth().height(220.dp)) {
                     val list = there
                     if (list == null) { if (problem == null) Box(Modifier.padding(top = 10.dp)) { Working("Loading") } }
-                    else if (list.isEmpty()) Text("Every note in your account is on this computer.", Modifier.padding(top = 10.dp), style = Type.sm, color = t.muted)
+                    else if (list.isEmpty()) Text("None", Modifier.padding(top = 10.dp), style = Type.sm, color = t.muted)
                     else LazyColumn {
                         items(list, key = { it.id }) { n ->
                             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(n.title, Modifier.weight(1f), style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                n.project?.let { Text(it, Modifier.widthIn(max = 140.dp), style = Type.xs, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 if (n.id in coming) Busy(t.run, 14.dp) else TextBtn("Download", { bring(listOf(n)) }, style = Type.xs)
                             }
                         }

@@ -48,8 +48,8 @@ import java.time.format.DateTimeFormatter
 fun ShareDialogs(desk: Desk) {
     val id = desk.sharing ?: return
     if (desk.syncsForSharing) ConfirmDialog(
-        "Readers see the copy in your Pervestiga account. Its text, cells and results are kept there from now on, and changes you make here go there too. The files in its data folder stay on this computer.",
-        "Sync this note to share it?", "Sync",
+        "Readers open it from Pervestiga cloud. Its text, cells and results go there. The files in its data folder stay on this computer.",
+        "Save to cloud and share?", "Save",
     ) { if (it) { desk.syncsForSharing = false; desk.bench.sync.on(listOf(id)) } else desk.sharing = null }
     else ShareDialog(desk, id) { desk.sharing = null }
 }
@@ -168,7 +168,7 @@ private fun ShareDialog(desk: Desk, id: String, onClose: () -> Unit) {
     val s = share
     if (s != null) when (sure) {
         "new" -> ConfirmDialog("The current link stops working now. The people you added keep their access.", "Make a new link?", "New link") { sure = null; if (it) change(shares::renew) }
-        "stop" -> ConfirmDialog("The link and everyone’s access end now. The note stays in your account.", "Stop sharing?", "Stop sharing") { sure = null; if (it) change { x -> shares.stop(x); readers = emptyList(); null } }
+        "stop" -> ConfirmDialog("The link and everyone’s access end now. The note stays in the cloud.", "Stop sharing?", "Stop sharing") { sure = null; if (it) change { x -> shares.stop(x); readers = emptyList(); null } }
     }
 }
 

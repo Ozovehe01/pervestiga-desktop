@@ -152,10 +152,10 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
         is Asked.NewProject -> PromptDialog("Project name", "") { asked = null; if (!it.isNullOrBlank()) desk.newProject(it.trim()) }
         is Asked.Rename -> PromptDialog("Rename note", a.note.title) { asked = null; if (!it.isNullOrBlank()) desk.rename(a.note.id, it) }
         is Asked.RenameProject -> PromptDialog("Rename project", a.project.name) { asked = null; if (!it.isNullOrBlank()) desk.renameProject(a.project.id, it.trim()) }
-        is Asked.Delete -> ConfirmDialog("Its folder goes to the ${desk.bench.computer.bin}, with its code, data and results." + if (a.note.id in desk.bench.sync.notes.value) " The copy in your account goes to Recently deleted." else "", "Delete “${displayTitle(a.note.title)}”?", "Delete") { asked = null; if (it) desk.delete(a.note.id) }
+        is Asked.Delete -> ConfirmDialog("Its folder goes to the ${desk.bench.computer.bin}, with its code, data and results." + if (a.note.id in desk.bench.sync.notes.value) " In the cloud it goes to Recently deleted." else "", "Delete “${displayTitle(a.note.title)}”?", "Delete") { asked = null; if (it) desk.delete(a.note.id) }
         is Asked.DeleteProject -> ConfirmDialog(
             "Its folder goes to the ${desk.bench.computer.bin}" + when (a.notes) { 0 -> "."; 1 -> ", with the note in it."; else -> ", with the ${a.notes} notes in it." } +
-                if (data.notes.values.any { it.projectId == a.project.id && it.id in desk.bench.sync.notes.value }) " Synced notes go to Recently deleted in your account." else "",
+                if (data.notes.values.any { it.projectId == a.project.id && it.id in desk.bench.sync.notes.value }) " Those in the cloud go to Recently deleted there." else "",
             "Delete “${a.project.name}”?", "Delete",
         ) { asked = null; if (it) desk.deleteProject(a.project.id) }
     }
@@ -173,7 +173,7 @@ private fun NoteEntry(desk: Desk, note: Note, running: Boolean, projects: List<P
         } else {
             MenuRow("Show folder", { close(); desk.reveal(desk.library.folder(note.id)) })
             MenuRow(if (note.pinnedAt != null) "Unpin" else "Pin to top", { close(); desk.library.pin(note.id, note.pinnedAt == null) })
-            if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Turn off sync", { close(); desk.unsyncing = note.id }) else MenuRow("Sync this note", { close(); desk.sync(note.id) })
+            if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Stop saving to cloud", { close(); desk.unsyncing = note.id }) else MenuRow("Save to cloud", { close(); desk.sync(note.id) })
             MenuRow("Rename", { close(); ask(Asked.Rename(note)) })
             if (projects.any { it.id != note.projectId } || note.projectId != null) MenuRow("Move to…", { moving = true })
             MenuRow("Share…", { close(); desk.share(note.id) })
@@ -224,10 +224,12 @@ private fun SettingsMenu(desk: Desk) {
             ThemeChoice.entries.forEach { c -> MenuRow(c.label, { open = false; desk.set { it.copy(theme = c.name) } }, chosen = ThemePref.current.value == c) }
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             val who by desk.bench.account.who.collectAsState()
-            Text(who?.let { it.name ?: it.email } ?: "Account", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint)
-            MenuRow("Sync…", { open = false; desk.syncAll() })
-            if (who == null) MenuRow("Sign in", { open = false; desk.withAccount("Notes, cells and the terminal work without an account.") {} })
-            else MenuRow("Sign out", { open = false; desk.signOut() })
+            Text(who?.let { it.name ?: it.email } ?: "Pervestiga cloud", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint)
+            if (who == null) {
+                MenuRow("Sign up", { open = false; desk.withAccount(Desk.STORE) {} })
+                MenuRow("Sign in", { open = false; desk.withAccount(Desk.BACK) {} })
+            } else MenuRow("Pervestiga cloud…", { open = false; desk.syncAll() })
+            if (who != null) MenuRow("Sign out", { open = false; desk.signOut() })
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })

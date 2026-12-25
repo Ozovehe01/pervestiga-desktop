@@ -45,12 +45,12 @@ Download `pervestiga-store` from the newest run on `main`, and send `Pervestiga.
 >
 > Every note is a folder you can open, copy, or keep in git. Its cells, its terminal and any other program work on the same files.
 >
-> No account is needed for notes, cells and the terminal. Sign in to run a cell on a cloud GPU, work with the Assistant, or sync the notes you choose to your other devices.
+> No account is needed for notes, cells and the terminal. Sign in to run a cell on a cloud GPU, work with the Assistant, or keep the notes you choose in Pervestiga cloud, on all your devices.
 >
 > Python is downloaded the first time you run a cell.
 
 **Notes for certification**
 
-> Without signing in: make a note, add a cell with print(1 + 1), and press Ctrl+Enter. The first run downloads Python and takes about a minute. Ctrl+` opens the terminal. The Assistant, cloud runs and sync need an account.
+> Without signing in: make a note, add a cell with print(1 + 1), and press Ctrl+Enter. The first run downloads Python and takes about a minute. Ctrl+` opens the terminal. The Assistant, cloud runs and Pervestiga cloud need an account.
 
 The testers need an account for the last three: give them one made for it, in the same field.

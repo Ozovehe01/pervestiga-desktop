@@ -308,7 +308,7 @@ class SyncTest {
         assertNull(a.delete(id)); a.sync(); b.sync()
         assertEquals("first", b.text(id))
         assertFalse(id in b.sync.notes.value)
-        assertTrue(b.library.said.value.getValue(id).single().startsWith("This note was deleted from your account"))
+        assertTrue(b.library.said.value.getValue(id).single().startsWith("This note was deleted from the cloud"))
         b.write(id, "goes on here"); asked.clear(); b.sync()
         assertFalse(asked.any { "goes on" in it })
     }
@@ -331,7 +331,7 @@ class SyncTest {
         val (a, b, id) = both("x = 1")
         a.account.signOut()
         a.write(id, "later"); a.sync.look()
-        assertEquals(Sync.State.Waiting("Sign in to sync"), a.sync.notes.value[id])
+        assertEquals(Sync.State.Waiting("Sign in to save to cloud"), a.sync.notes.value[id])
         a.account.signIn("ada@example.com", "right pass")
         down = true; assertFalse(a.sync.look()); assertTrue(a.sync.notes.value[id] is Sync.State.Waiting)
         down = false; a.sync(); b.sync()

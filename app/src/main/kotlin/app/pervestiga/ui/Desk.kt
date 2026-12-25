@@ -241,8 +241,8 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     var unsyncing by mutableStateOf<String?>(null)
     /** Sync's own window is open. */
     var syncList by mutableStateOf(false)
-    fun sync(noteId: String) = withAccount(SYNC) { syncing = noteId }
-    fun syncAll() = withAccount(SYNC) { syncList = true }
+    fun sync(noteId: String) = withAccount(STORE) { syncing = noteId }
+    fun syncAll() = withAccount(STORE) { syncList = true }
     fun unsync(noteId: String, delete: Boolean) = tried { bench.sync.off(noteId, delete) }
 
     /** The note whose sharing is open, and whether it is to sync first. */
@@ -268,7 +268,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         if (toGitHub == noteId) end(saved, no) else { saved?.let { told = "Saved to github.com/${it.repo}" }; no?.let { problem = it } }
     }
 
-    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val SYNC = "Sign in to sync notes with your account."; const val SHARE = "Sign in to share a note." }
+    companion object { private const val CLOUD = "Sign in to run cells in the cloud."; const val ASSISTANT = "Sign in to use the Assistant."; const val STORE = "Projects and notes on every device. Free for now."; const val BACK = "Welcome back to Pervestiga cloud."; const val SHARE = "Sign in to share a note." }
 
     fun download(version: String) { ui.launch { try { bench.updates.bring(version) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { problem = "The update couldn’t be downloaded. Check your connection and try again." } } }
 

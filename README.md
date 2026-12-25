@@ -27,8 +27,8 @@ before it runs anything, until you say it needn't, and before it opens a file ou
 changed there. For that you sign in, and your request and what it reads of the note are sent to Pervestiga and to the AI
 provider that answers.
 
-A note can also sync with your Pervestiga account, to be the same on your other devices. Only the notes you choose are sent:
-their text, cells and results. The files in `data/` and the packages stay on your computer. A synced note can be shared:
+A note can also be saved to Pervestiga cloud, in the same project, and be the same on your other devices. It is free for
+now. Only the notes you choose are sent: their text, cells and results. The files in `data/` and the packages stay on your computer. A note in the cloud can be shared:
 with people you add by username, or by a link anyone can open and read.
 
 A note can be exported as a Jupyter notebook, a web page or Markdown, and saved to a GitHub repository of yours. That goes
