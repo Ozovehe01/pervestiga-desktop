@@ -283,6 +283,8 @@ private fun Entry(
 @Composable
 private fun SettingsMenu(desk: Desk) {
     var keys by remember { mutableStateOf(false) }
+    var usage by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
     Box {
         IconBtn(Icons.Settings, "Settings", { open = true })
@@ -296,7 +298,11 @@ private fun SettingsMenu(desk: Desk) {
                 MenuRow("Sign up", { open = false; desk.withAccount(Desk.STORE) {} })
                 MenuRow("Sign in", { open = false; desk.withAccount(Desk.BACK) {} })
             } else MenuRow("Pervestiga cloud…", { open = false; desk.syncAll() })
-            if (who != null) MenuRow("Sign out", { open = false; desk.signOut() })
+            if (who != null) {
+                MenuRow("Usage…", { open = false; usage = true })
+                MenuRow("Sign out", { open = false; desk.signOut() })
+                MenuRow("Delete account…", { open = false; deleting = true }, color = t.fail)
+            }
             Box(Modifier.padding(vertical = 6.dp).width(200.dp).height(1.dp).background(t.line))
             MenuRow("Show the notes’ folder", { open = false; desk.reveal(desk.library.root) })
             MenuRow("Keyboard", { open = false; keys = true })
@@ -304,6 +310,8 @@ private fun SettingsMenu(desk: Desk) {
             Release.VERSION?.let { Text("Version $it", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp), style = Type.xs, color = t.faint) }
         }
         if (keys) Keys { keys = false }
+        if (usage) UsageDialog(desk) { usage = false }
+        if (deleting) DeleteAccount(desk) { deleting = false }
     }
 }
 

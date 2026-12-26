@@ -42,9 +42,17 @@ import java.net.URLEncoder
 /** Our own server's word for why not, to be shown as it is. [after]: seconds until it may be asked again. */
 class Notice(message: String, val after: Double? = null) : FriendlyException(message)
 
-/** What the account has used of its AI requests. */
+/** What the account has used, each against its limit: AI requests in the last 24 hours, AI credits this month, GPU runs today. */
 @Serializable
-data class Usage(@SerialName("ai_own_24h") val used: Int = 0, @SerialName("ai_per_day") val perDay: Int = 100, @SerialName("ai_extra_per_day") val extra: Int? = null) { val most get() = maxOf(perDay, extra ?: 0) }
+data class Usage(
+    @SerialName("ai_own_24h") val used: Int = 0, @SerialName("ai_per_day") val perDay: Int = 100, @SerialName("ai_extra_per_day") val extra: Int? = null,
+    @SerialName("ai_oldest_at") val oldestAt: String? = null,
+    @SerialName("ai_credits_month") val credits: Double = 0.0, @SerialName("ai_credits_per_month") val creditsPerMonth: Int = 1000, @SerialName("ai_month_resets_at") val renewsAt: String? = null,
+    @SerialName("server_runs_24h") val gpuRuns: Int = 0, @SerialName("gpu_runs_per_day") val gpuPerDay: Int = 20, @SerialName("gpu_extra_per_day") val gpuExtra: Int? = null,
+) {
+    val most get() = maxOf(perDay, extra ?: 0)
+    val mostGpu get() = maxOf(gpuPerDay, gpuExtra ?: 0)
+}
 
 /** What Pervestiga's cloud does for whoever is signed in. */
 class Cloud(private val account: Account, private val site: Site = Site.ours) {
@@ -89,6 +97,8 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
     suspend fun fix(request: FixRequest): FixAnswer = ask("POST", "/api/fix", steps.encodeToJsonElement(FixRequest.serializer(), request), FixAnswer.serializer())
 
     suspend fun usage(): Usage = ask("GET", "/api/usage", null, Usage.serializer())
+    /** Deletes the account and all it holds in the cloud, for good. [typed]: its name, as the user wrote it. */
+    suspend fun deleteAccount(typed: String) { answer("DELETE", "/api/account", buildJsonObject { put("confirm", typed.trim()) }) }
 
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
     suspend fun papers(words: String, since: Int?): PaperFind = ask("GET", "/api/papers/search?q=${q(words)}" + (since?.let { "&since=$it" } ?: ""), null, PaperFind.serializer())

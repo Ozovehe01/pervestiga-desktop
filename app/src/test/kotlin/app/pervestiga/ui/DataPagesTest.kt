@@ -76,6 +76,8 @@ class DataPagesTest : WindowTest() {
                 "share_respond" in what -> "null".also { pending = false }
                 "/api/data/search?q=" in what -> """{"results":[{"source":"openml","id":"61","title":"iris","detail":"150 rows","page":"https://www.openml.org/d/61"},{"source":"zenodo","id":"9","title":"Iris images","detail":"2 files"}],"missed":["figshare"]}"""
                 "/api/data/search?source=openml" in what -> """{"files":[{"name":"iris.csv","size":4551,"url":"https://example.com/iris.csv"}]}"""
+                "/api/usage" in what -> """{"ai_own_24h":100,"ai_oldest_at":"2026-12-24T10:00:00.123+00:00","ai_credits_month":212.5,"ai_month_resets_at":"2027-01-01T12:00:00Z","server_runs_24h":3}"""
+                "DELETE /api/account" in what -> """{"deleted":true}"""
                 "/api/data-keys" in what -> """{"hf":$connected,"hfUser":${if (connected) "\"ada\"" else "null"}}"""
                 "/api/lab/models" in what -> """{"models":[{"id":"openai-community/gpt2","task":"text-generation","library":"transformers","params":137000000,"downloads":16000000}]}"""
                 "/api/lab/push" in what -> { status = 403; """{"error":"Connect Hugging Face first.","code":"notice","offer":"hf"}""" }
@@ -174,6 +176,25 @@ class DataPagesTest : WindowTest() {
             wait("@grace"); draw()
             repeat(50) { if (find("Invitations") != null) draw() }
             assertNull(find("Invitations"))
+        }
+    }
+
+    @Test fun theAccountsOwn() {
+        val id = note("Mine"); desk.open(id)
+        window({ DataPage(desk) }) { click("Settings"); wait("Sign up"); assertNull(find("Usage")); assertNull(find("Delete account")); keep("menu-out") }
+        signIn()
+        window({ DataPage(desk) }) {
+            click("Settings"); wait("Delete account"); keep("menu-in"); click("Usage")
+            wait("Limit reached · 100"); wait("212.5 / 1,000"); wait("3 / 20"); wait("Renews 1 Jan"); wait("Next one at")
+            keep("usage")
+            click("Close", last = true); draw()
+            click("Settings"); click("Delete account"); wait("Type ada to confirm")
+            click("Delete account", last = true); draw() // its name isn't there yet
+            assertTrue(asked.none { "/api/account" in it })
+            type("Ada"); keep("delete"); click("Delete account", last = true)
+            until("deleted") { asked.any { "DELETE /api/account" in it && "Ada" in it } && bench.account.who.value == null }
+            assertTrue("Your account was deleted" in desk.told!!) // which the window itself shows
+            assertTrue(library.folder(id).isDirectory && library.data.value.notes[id] != null)
         }
     }
 }

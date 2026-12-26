@@ -77,6 +77,12 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun withAccount(why: String, then: () -> Unit) { if (bench.account.who.value?.name != null) then() else signingIn = SigningIn(why, then) }
     fun signedIn(yes: Boolean) { val s = signingIn; signingIn = null; if (yes) { bench.cells.resume(); s?.then?.invoke() } }
     fun signOut() = tried { bench.assistants.leave(); bench.account.signOut() }
+    /** The account goes, and all it holds in the cloud; the notes on this computer stay. */
+    suspend fun deleteAccount(typed: String) {
+        bench.cloud.deleteAccount(typed)
+        bench.assistants.leave(); bench.account.signOut()
+        told = "Your account was deleted. The notes on this computer are still here."
+    }
 
     /** The box of the Assistant is to have the keys. */
     var asking by mutableStateOf(false)
