@@ -32,8 +32,8 @@ class Environments(private val computer: Computer, private val uv: File) {
                 say(SETTING_UP)
                 fun venv(python: String) = uv(note, say, "venv", "--no-project", "--allow-existing", "--relocatable", "--python", python, NAME)
                 var made = venv(VERSIONS)
-                // uv reaches a Python it got through a link, which some computers don't let a program follow: then by where it is.
-                if (made.first != 0) got(note)?.let { made = venv(it.path) }
+                // uv reaches a Python it got through a link, which some computers don't let a program follow. Asked for one exact version, it uses none.
+                if (made.first != 0) got(note)?.let { made = venv(it) }
                 if (made.first != 0 || !python(note).exists()) throw NoPython("Python couldn’t be set up. " + made.second.ifEmpty { "Check the internet connection and try again." })
                 mark.writeText(of(note).path)
             }
@@ -51,10 +51,11 @@ class Environments(private val computer: Computer, private val uv: File) {
         }
     }
 
-    /** The newest Python that uv has got, in its real folder. */
-    private fun got(note: File): File? = File(uv(note, {}, "python", "dir").second.lines().last()).listFiles().orEmpty()
-        .mapNotNull { d -> Regex("cpython-3\\.(1[0-4])\\.(\\d+)-.*").matchEntire(d.name)?.destructured?.let { (minor, patch) -> d to minor.toInt() * 1000 + patch.toInt() } }
-        .sortedByDescending { it.second }.firstNotNullOfOrNull { (d, _) -> listOf(File(d, "python.exe"), File(d, "bin/python3")).firstOrNull { it.isFile } }
+    /** The version of the newest Python that uv has got. */
+    private fun got(note: File): String? = File(uv(note, {}, "python", "dir").second.lines().last()).listFiles().orEmpty()
+        .filter { File(it, "python.exe").isFile || File(it, "bin/python3").isFile }
+        .mapNotNull { Regex("cpython-3\\.(1[0-4])\\.(\\d+)-.*").matchEntire(it.name)?.destructured?.let { (minor, patch) -> minor.toInt() to patch.toInt() } }
+        .maxWithOrNull(compareBy({ it.first }, { it.second }))?.let { (minor, patch) -> "3.$minor.$patch" }
 
     private fun uv(note: File, say: (String) -> Unit, vararg args: String): Pair<Int, String> {
         val p = ProcessBuilder(listOf(uv.path, "--no-progress", "--color", "never") + args).directory(note).redirectErrorStream(true)
