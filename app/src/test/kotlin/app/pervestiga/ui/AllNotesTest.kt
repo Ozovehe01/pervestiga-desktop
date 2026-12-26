@@ -48,46 +48,7 @@ import javax.imageio.ImageIO
 
 /** The map and the figures, as they are used. */
 @OptIn(ExperimentalComposeUiApi::class)
-class AllNotesTest {
-    @get:Rule val tmp = TemporaryFolder()
-    private val computer = object : Computer {
-        override val own get() = File(tmp.root, "own")
-        override val notes get() = File(tmp.root, "notes")
-        override fun shell(environment: File?, work: File) = ShellStart(emptyList())
-        override fun reveal(file: File) {}
-    }
-    private val bench by lazy { Workbench(computer, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { runBlocking { it.library.open() } } }
-    private val desk by lazy { Desk(bench, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)) }
-    private val library get() = bench.library
-
-    private fun note(title: String, project: String? = null, parent: String? = null, outcome: String? = null, vararg links: String): String = runBlocking {
-        val id = library.create(title, project, parent = parent)
-        val text = links.joinToString(" ", "Follows ") { formatLink(library.data.value.notes.getValue(it).title, it) }
-        library.change(Op.PatchNote(id, JsonObject(mapOf("notes" to JsonPrimitive(text), "outcome" to (outcome?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)))))
-        id
-    }
-
-    private inner class Window(val scene: ImageComposeScene) {
-        private var at = 0L
-        fun draw() { repeat(12) { Snapshot.sendApplyNotifications(); at += 16_000_000; scene.render(at); Thread.sleep(8) } }
-        private fun nodes(): List<SemanticsNode> {
-            fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
-            return scene.semanticsOwners.flatMap { all(it.unmergedRootSemanticsNode) }
-        }
-        fun said(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-        fun find(what: String): SemanticsNode? = nodes().firstOrNull { n -> said(n).any { what in it } }
-        /** Waits for what is worked out beside the window's thread. */
-        fun wait(what: String): SemanticsNode { repeat(80) { find(what)?.let { return it }; draw() }; throw AssertionError("“$what” isn't there: ${nodes().flatMap(::said)}") }
-        fun click(at: Offset, times: Int = 1) = repeat(times) {
-            scene.sendPointerEvent(PointerEventType.Move, at); scene.sendPointerEvent(PointerEventType.Press, at); draw(); scene.sendPointerEvent(PointerEventType.Release, at); draw()
-        }
-        fun click(what: String) = click(wait(what).boundsInRoot.center)
-        fun keep(name: String) { System.getProperty("shots")?.let { dir -> File(dir).mkdirs(); draw(); File(dir, "$name.png").writeBytes(scene.render(at).encodeToData()!!.bytes) } }
-    }
-    private var dark = true
-    private fun window(content: @androidx.compose.runtime.Composable () -> Unit, then: Window.() -> Unit) =
-        ImageComposeScene(1720, 1080, Density(1.5f)) { PervestigaTheme(dark) { CompositionLocalProvider(LocalTap provides 32.dp) { Row { Sidebar(desk, FocusRequester(), Modifier.width(248.dp)); content() } } } }.use { Window(it).apply { draw(); then() } }
-
+class AllNotesTest : WindowTest() {
     @Test fun theMapOfLinkedNotes() {
         val p = runBlocking { library.createProject("Corrosion") }
         val first = note("Nails in salt water", p, outcome = "success")

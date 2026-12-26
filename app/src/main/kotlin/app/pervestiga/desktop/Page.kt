@@ -44,12 +44,14 @@ class CellText internal constructor(cell: Cell, library: Library) {
     /** The user's choice, or that of a cell that already had code: from then on it isn't guessed. */
     private var chosen = languageChosen(first, cell.content)
 
+    /** It was changed since the note was opened: from then on it is checked as it is written. */
+    var touched by mutableStateOf(false); private set
     /** The user is in the middle of the code: it isn't to run by itself. */
     var writing by mutableStateOf(false)
 
     fun choose(id: String) { language = id; chosen = true }
     /** Told of each change to the code. */
-    fun edited() { writing = true; if (!chosen) language = detectLanguage(code.text) ?: first }
+    fun edited() { writing = true; touched = true; if (!chosen) language = detectLanguage(code.text) ?: first }
 
     private val patch = { field: String -> { v: String -> library.change(Op.PatchCell(id, JsonObject(mapOf(field to JsonPrimitive(v))))) } }
     // The language first, for the file that the code is then written to.
@@ -142,6 +144,14 @@ class Page(val id: String, private val library: Library) {
     }
 
     fun remove(cellId: String) { write(); library.change(Op.DeleteCell(cellId)); wake() }
+
+    /** Puts [code] in a cell, as if it had been written there. */
+    fun put(cellId: String, code: String) {
+        val c = cell(library.data.value.cells[cellId] ?: return)
+        if (code == c.code.text) return
+        c.code.replaceAll(code); c.edited()
+        write()
+    }
 
     fun clear(cellId: String) { library.change(Op.PatchCell(cellId, JsonObject(mapOf("last_run" to JsonNull)))); wake() }
 

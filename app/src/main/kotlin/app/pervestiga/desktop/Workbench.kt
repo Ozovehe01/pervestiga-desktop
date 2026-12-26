@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.RuffProcess
 import app.pervestiga.core.cellsOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,8 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
     val environments = Environments(computer, program(computer, "uv"))
     val account = Account(File(computer.own, "account"), computer, site) { address -> java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     val cloud = Cloud(account, site)
+    /** Checks and formats code. */
+    val ruff = RuffProcess(program(computer, "ruff"))
     val cells = Cells(computer, library, environments, cloud, computer.own, scope)
     val shells = Shells(computer, library, environments, scope)
     val sync: Sync = Sync(account, library, File(computer.records, "sync"), scope) { id, project, parent, move ->
@@ -25,6 +28,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         if (!move) { settle(id); true }
         else with(id).let { all -> if (all.any(::busy) || all.any(::used)) false else away(all) { library.place(id, project, parent) } }
     }
+    val log = RunLog(library, account, sync, scope).also { cells.kept = it::keep }
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)
     // Connected by an earlier version, which left gh out.

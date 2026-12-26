@@ -26,7 +26,13 @@ extra["uv"] = mapOf(
         "1ea07f3b99c765389a9373b132d221da89fe592571a10c561a7f0571c5a2292f",
     ),
 )
-apply(from = rootProject.file("gradle/uv.gradle.kts"))
+extra["ruff"] = mapOf(
+    "windows-x64" to listOf(
+        "https://files.pythonhosted.org/packages/d0/a0/f08c1631bfd81faa6a90eaf70c37c786c11bed2046302b56bb506c25e1a0/ruff-0.17.3-py3-none-win_amd64.whl",
+        "56b8ffb3f3b3cbccb8b76b71b38261b7ed982ef5d20f5b447b1b61a7f4949b24",
+    ),
+)
+apply(from = rootProject.file("gradle/programs.gradle.kts"))
 
 // The installer is jpackage's own, and does two things more: it asks an app that is open to close, before anything is replaced or
 // removed, and opens the app when it is done (not where it was told to be silent). It asks as Windows does when a person signs out.

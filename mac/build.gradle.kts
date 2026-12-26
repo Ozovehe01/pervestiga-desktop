@@ -25,7 +25,17 @@ extra["uv"] = mapOf(
         "ee224b944845c4ce7cb87e89e46fd6df93f18535809166150ebf605a03ed1a1c",
     ),
 )
-apply(from = rootProject.file("gradle/uv.gradle.kts"))
+extra["ruff"] = mapOf(
+    "macos-x64" to listOf(
+        "https://files.pythonhosted.org/packages/72/26/4b2edf31cfebe9605d8f6ed8f1d6f376d3a53d4c9a123e62661c64c440f0/ruff-0.17.3-py3-none-macosx_10_12_x86_64.whl",
+        "e407b4a6852853a9a2cdce96963e94ad9775578bb44e7561a0f2829f3cc04b11",
+    ),
+    "macos-arm64" to listOf(
+        "https://files.pythonhosted.org/packages/a2/7e/537aba4b7f54397a374d2f6a6fc93e9c8015e18553f31a4a7b7dbced48b5/ruff-0.17.3-py3-none-macosx_11_0_arm64.whl",
+        "b75cc113b3aca388933d8296b667b1ac401a80317ea3074c9b0a66541199da29",
+    ),
+)
+apply(from = rootProject.file("gradle/programs.gradle.kts"))
 
 compose.desktop.application {
     mainClass = "app.pervestiga.desktop.MacKt"

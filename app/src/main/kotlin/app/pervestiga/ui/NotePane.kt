@@ -1,5 +1,12 @@
 package app.pervestiga.ui
 
+import androidx.compose.foundation.layout.Spacer
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import app.pervestiga.core.localLinks
+import app.pervestiga.core.backlinksTo
+import app.pervestiga.core.ContentsPlace
+import app.pervestiga.core.contents
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.defaultScrollbarStyle
@@ -92,9 +99,13 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
     val said by desk.library.said.collectAsState()
     val notes = remember(data.notes) { data.index() }
     val bar = remember(page) { FormatBarController() }
+    val scope = rememberCoroutineScope()
     var target by remember(page) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(desk.toCell) { desk.toCell?.let { target = it; desk.toCell = null } }
+    // The runs of the other devices, once the note is in step with them.
+    val synced = desk.bench.sync.notes.collectAsState().value[page.id] == app.pervestiga.desktop.Sync.State.Synced
+    LaunchedEffect(page.id, synced) { desk.bench.log.refresh(page.id) }
     // A cell just made, or one gone to.
     LaunchedEffect(target, cells.size) {
         val at = cells.indexOfFirst { it.id == target }
@@ -117,6 +128,9 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
                                 below
                             }, placeholder = "Write what you are trying to find out.", minHeight = if (page.body.text.isEmpty()) 56.dp else 0.dp)
                             LaunchedEffect(page.body.text) { page.write() }
+                            val parts = remember(note.notes, cells) { contents(note.notes, cells.map { Triple(it.id, it.noteBefore, it.noteAfter) }, cells.map { it.filename }) }
+                            Spacer(Modifier.height(20.dp))
+                            NoteContents(parts) { to -> when (val p = to.place) { is ContentsPlace.InCell -> target = p.id; ContentsPlace.Body -> scope.launch { list.animateScrollToItem(0) } } }
                             val failed = firstFailed(cells.map { cellState(it.content, it.lastRun) })
                             if (cells.size > 1 && failed != null && rounds[page.id] == null) TextBtn("Cell $failed failed. Go to it", { target = cells[failed - 1].id })
                         }
@@ -127,7 +141,16 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
                     item(key = "end") {
                         Line { Row(Modifier.padding(top = if (cells.isEmpty()) 20.dp else 28.dp)) { Named("New cell  Alt Enter") { FilledBtn("Add a cell", { page.add().let { target = it; desk.fresh = it } }, variant = ButtonVariant.Soft, small = true, icon = Icons.Plus) } } }
                     }
-                    item(key = "sub-notes") { Line { SubNotes(desk, page.id, notes.filter { it.parentId == page.id }) } }
+                    item(key = "runs") { Line {
+                        val runs by remember(page) { desk.bench.log.runs(page.id) }.collectAsState()
+                        RunsTable(page.id, runs, cells, desk.bench.log, { app.pervestiga.desktop.said(it, "load") }, { desk.bench.log.remove(page.id, it) }, { target = it }, { cell, code -> page.put(cell, code); target = cell })
+                        AttemptTree(page.id, notes, runs, desk.bench.log::facts, { app.pervestiga.desktop.said(it, "save") }, desk::open) { desk.attempt(page.id, it) }
+                    } }
+                    item(key = "sub-notes") { Line {
+                        SubNotes(desk, page.id, notes.filter { it.parentId == page.id })
+                        val from = remember(data.notes, data.cells) { backlinksTo(page.id, data.localLinks(), notes) }
+                        if (from.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 28.dp)) { Text("Linked from", Modifier.padding(bottom = 4.dp), style = Type.xs, color = t.muted); Titles(desk, from) }
+                    } }
                 }
                 VerticalScrollbar(
                     rememberScrollbarAdapter(list), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 2.dp),
@@ -139,14 +162,18 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
     }
 }
 
+/** Notes, by name, each a way to it. */
+@Composable
+private fun Titles(desk: Desk, notes: List<NoteIndexItem>) = notes.sortedBy { displayTitle(it.title).lowercase() }.forEach { n ->
+    Box(Modifier.fillMaxWidth().height(32.dp).plainClick { desk.open(n.id) }, contentAlignment = Alignment.CenterStart) {
+        Text(displayTitle(n.title), style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun SubNotes(desk: Desk, noteId: String, subs: List<NoteIndexItem>) = Column(Modifier.fillMaxWidth().padding(top = 36.dp)) {
     if (subs.isNotEmpty()) Text("Sub-notes", Modifier.padding(bottom = 4.dp), style = Type.xs, color = t.muted)
-    subs.sortedBy { displayTitle(it.title).lowercase() }.forEach { n ->
-        Box(Modifier.fillMaxWidth().height(32.dp).plainClick { desk.open(n.id) }, contentAlignment = Alignment.CenterStart) {
-            Text(displayTitle(n.title), style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    Titles(desk, subs)
     TextBtn("New sub-note", { desk.newNote(parent = noteId) })
 }
 

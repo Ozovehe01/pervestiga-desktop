@@ -70,6 +70,7 @@ internal fun merge(both: Both, there: Note, thereCells: List<Cell>, here: Note, 
     val note = here.copy(
         title = text(here.title, there.title, b?.title), notes = text(here.notes, there.notes, b?.notes),
         outcome = if (b == null) here.outcome ?: there.outcome else pick(here.outcome, there.outcome, b.outcome, true),
+        derivedFrom = here.derivedFrom ?: there.derivedFrom,
     )
     val changed = note != here || cells != hereCells
     return Merged(if (changed) note.copy(updatedAt = there.updatedAt) else here, cells, clash, runs)

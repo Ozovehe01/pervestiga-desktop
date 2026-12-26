@@ -1,5 +1,15 @@
 package app.pervestiga.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import app.pervestiga.desktop.said
+import app.pervestiga.core.formatSource
+import app.pervestiga.core.fixableCount
+import app.pervestiga.core.applyRuffEdits
+import app.pervestiga.core.RuffDiagnostic
+import app.pervestiga.core.FixRequest
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,10 +81,42 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
     var finding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     val runs = desk.bench.cells.runs(c.language)
+    val scope = rememberCoroutineScope()
+    val ruff = desk.bench.ruff
+    val formats = (c.language == "python" && ruff.available) || c.language == "json"
+    var found by remember(c) { mutableStateOf<List<RuffDiagnostic>>(emptyList()) }
+    var ran by remember { mutableStateOf(false) }
+    // What the AI would change, once it was asked.
+    var fix by remember(c) { mutableStateOf<Fix?>(null) }
+    var fixing by remember { mutableStateOf(false) }
+    var noFix by remember(c) { mutableStateOf<String?>(null) }
     val last = cell.lastRun
     val stale = going == null && last != null && last.codeHash != remember(c.code.text) { codeHash(c.code.text) }
 
     LaunchedEffect(c.before.text, c.after.text) { page.write() }
+    // Checked a moment after the last letter.
+    LaunchedEffect(c.code.text, c.language, c.touched) {
+        if (c.language != "python" || !c.touched || !ruff.available) { found = emptyList(); return@LaunchedEffect }
+        delay(700)
+        found = try { ruff.check(c.code.text) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
+    fun put(code: String) = page.put(cell.id, code)
+    /** Has the code as [by] leaves it, unless it was written in meanwhile. */
+    fun changed(by: suspend (String) -> String) = scope.launch {
+        val was = c.code.text
+        val now = try { by(was) } catch (e: CancellationException) { throw e } catch (_: Exception) { was }
+        if (now != was && c.code.text == was) put(now)
+    }
+    fun format() { changed { formatSource(ruff, c.language, it) } }
+    LaunchedEffect(last?.ranAt) { fix = null; noFix = null }
+    fun suggest() = desk.withAccount("Sign in to have the AI suggest a fix.") {
+        val was = c.code.text
+        fixing = true; noFix = null
+        scope.launch {
+            try { desk.bench.cloud.fix(FixRequest(c.language, was, last?.errorLine.orEmpty(), desk.library.data.value.notes[page.id]?.outcome)).let { fix = Fix(was, it.code.replace("\r\n", "\n"), it.summary) } }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { noFix = said(e, "fix") } finally { fixing = false }
+        }
+    }
 
     val edge = when {
         going != null -> EdgeState.Running
@@ -101,6 +143,9 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
                         if (runsOnServer(c.language)) MenuRow("Run in cloud…", { menu = false; desk.toCloud(cell.id) }, enabled = going == null && c.code.text.isNotBlank())
                         if (inCloud && c.language == "python") MenuRow("Run on this computer", { menu = false; desk.runAs(cell.id, writePlace(c.language, c.code.text, Place()), false) }, enabled = going == null)
                         MenuRow("Find and replace", { menu = false; finding = !finding }, "Ctrl F")
+                        if (formats) MenuRow("Format code", { menu = false; format() }, "Shift Alt F", enabled = c.code.text.isNotBlank())
+                        fixableCount(found).let { n -> if (n > 0) MenuRow("Tidy ($n ${if (n == 1) "fix" else "fixes"})", { menu = false; changed(ruff::fixAll) }) }
+                        if (last != null) MenuRow("Code that ran", { menu = false; ran = true })
                         MenuRow("Copy code", { menu = false; clipboard.setText(AnnotatedString(c.code.text)) })
                         MenuRow("Add cell above", { menu = false; onGo(page.add(index - 1)) })
                         MenuRow("Add cell below", { menu = false; onGo(page.add(index)) })
@@ -130,7 +175,8 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
             CodeEditor(
                 c.code, c.language, "Code ${index + 1}", if (stale || going != null) null else last?.line,
                 onChange = { c.edited(); page.write() }, findOpen = finding, onCloseFind = { finding = false }, onToggleFind = { finding = !finding },
-                onRunShortcut = { if (going == null && runs) desk.run(cell.id) },
+                onRunShortcut = { if (going == null && runs) desk.run(cell.id) }, onFormatShortcut = if (formats) ::format else null,
+                diagnostics = found, onApplyDiagFix = { d -> d.fix?.edits?.takeIf { it.isNotEmpty() }?.let { put(applyRuffEdits(c.code.text, it)) } },
             )
         } }
         if (going == null) refusals[cell.id]?.let { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { desk.bench.cells.read(cell.id) }) }
@@ -149,11 +195,20 @@ fun CellView(desk: Desk, page: Page, cell: Cell, index: Int, count: Int, going: 
                 Text("This cell needs a GPU.", style = Type.sm, color = t.muted)
                 TextBtn("Run in cloud", { desk.toCloud(cell.id, gpu = true) }, strong = true)
             }
-            if (given != null && !stale) { val run = LocalRunInTerminal.current; TextBtn("Run in Terminal", { run(given) }, strong = true) }
+            if (last.outcome == RunOutcome.Error && !stale && fix == null && noFix == null) Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (fixing) Working("Fixing…")
+                else {
+                    if (given != null) { val run = LocalRunInTerminal.current; TextBtn("Run in Terminal", { run(given) }, strong = true) }
+                    TextBtn("Suggest a fix", { suggest() }, strong = true)
+                }
+            }
+            fix?.let { f -> FixDiff(f, { put(f.code); fix = null }) { fix = null } }
+            noFix?.let { Notice(it, Modifier.padding(vertical = 6.dp), actions = listOf(NoticeAction("Try again") { suggest() }), onDismiss = { noFix = null }) }
         }
         Box(formats(c.after)) { CellNote(c.after, CellNoteSide.After, cell.filename, index, false, notes, desk::open) }
     }
     if (desk.clouding == cell.id) CloudDialog(desk, c.language, c.code.text, desk.needsGpu, { desk.runAs(cell.id, it, true) }) { desk.clouding = null }
+    if (ran) RanCodeDialog(desk.bench.log, { said(it, "load") }, cell.id, cell.filename.trim().ifEmpty { "Cell ${index + 1}" }, c.code.text, onPutBack = ::put, onClose = { ran = false })
     if (removing) ConfirmDialog("Its code, notes and results go.", "Remove cell ${index + 1}?", "Remove") { removing = false; if (it) page.remove(cell.id) }
 }
 

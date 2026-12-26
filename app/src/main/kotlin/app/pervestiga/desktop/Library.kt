@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.attempt
 import app.pervestiga.core.putInPlace
 import app.pervestiga.core.CELLS_DIR
 import app.pervestiga.core.Cell
@@ -267,6 +268,17 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
             note.id
         }
     }.also { inStep(it) }
+
+    /** A new attempt of a note, which tries one [change]: a note beside it with its text and its code. Its id. */
+    suspend fun attempt(from: String, change: String): String {
+        val ops = state.value.attempt(from, change, now().toString()) { UUID.randomUUID().toString() }
+        val new = (ops.firstOrNull() as? Op.CreateNote)?.note ?: throw app.pervestiga.core.FriendlyException("This note is no longer here.")
+        create(new.title, new.projectId, new.id, new.parentId)
+        state.update { d -> d.copy(notes = d.notes + (new.id to d.notes.getValue(new.id).copy(notes = new.notes, derivedFrom = new.derivedFrom))) }
+        ops.drop(1).forEach(::change)
+        inStep(new.id)
+        return new.id
+    }
 
     suspend fun createProject(name: String): String = finding.withLock {
         withContext(Dispatchers.IO) {

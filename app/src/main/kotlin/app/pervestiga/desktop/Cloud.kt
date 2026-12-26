@@ -1,5 +1,7 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.FixAnswer
+import app.pervestiga.core.FixRequest
 import app.pervestiga.core.AgentReply
 import app.pervestiga.core.AgentRequest
 import app.pervestiga.core.BackgroundRun
@@ -72,6 +74,9 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
     suspend fun invite(noteId: String, username: String): String = ask("POST", "/api/share/invite", buildJsonObject { put("noteId", noteId); put("username", username) }, Invited.serializer()).username
     /** The web forgets the pages it has kept of these links. */
     suspend fun forgetShared(tokens: List<String>) { answer("POST", "/api/share/refresh", buildJsonObject { putJsonArray("tokens") { tokens.forEach { add(it) } } }) }
+
+    /** What the AI would change in a cell that failed. */
+    suspend fun fix(request: FixRequest): FixAnswer = ask("POST", "/api/fix", steps.encodeToJsonElement(FixRequest.serializer(), request), FixAnswer.serializer())
 
     suspend fun usage(): Usage = ask("GET", "/api/usage", null, Usage.serializer())
 

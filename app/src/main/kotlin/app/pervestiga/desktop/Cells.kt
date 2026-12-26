@@ -86,6 +86,9 @@ class Cells(private val computer: Computer, private val library: Library, privat
     /** Told when a run of a cell has ended, before it is saved as the one of that time. */
     internal var ended: (String, String, String?) -> Unit = { _, _, _ -> }
 
+    /** Told of a run that is its cell's last now, with the code it was of. */
+    internal var kept: suspend (String, String, String, LastRun) -> Unit = { _, _, _, _ -> }
+
     fun stop(cellId: String) { jobs[cellId]?.cancel() }
 
     /** Starts a cell; one that is going is left to it. The job ends once the run is the cell's last. [away]: in the cloud, whatever the cell says. [gpuOk]: the Assistant starts it, and whether the user agreed to a GPU. [auto]: nobody asked for it (AutoRuns.kt). */
@@ -331,6 +334,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
         val last = toLastRun(chunks, result, where, code, outputs = outputs, logged = manifest?.logged?.let(::cleanLogged))
         ended(noteId, cellId, last.ranAt)
         library.change(Op.PatchCell(cellId, JsonObject(mapOf("last_run" to json.encodeToJsonElement(LastRun.serializer(), last)))))
+        kept(noteId, cellId, code, last)
         library.keepResults(noteId, cellId, last.ranAt, resultFiles(items, here = true).map { (name, file) -> NoteBook.Result(name, File(out, file)) })
     }
 }

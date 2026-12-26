@@ -41,7 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class SyncTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    private val tables = mapOf("notes" to LinkedHashMap<String, JsonObject>(), "cells" to LinkedHashMap(), "projects" to LinkedHashMap())
+    private val tables = mapOf("notes" to LinkedHashMap<String, JsonObject>(), "cells" to LinkedHashMap(), "projects" to LinkedHashMap(), "experiment_runs" to LinkedHashMap(), "run_code" to LinkedHashMap())
     private val files = LinkedHashMap<String, ByteArray>()
     private val gone = ArrayList<Triple<String, String, Instant>>()
     private val asked = CopyOnWriteArrayList<String>()
@@ -83,6 +83,20 @@ class SyncTest {
                 put("at", clock.toString()); put("complete", true); put("notes", news("notes", "changed_at")); put("cells", news("cells", "updated_at"))
                 put("deleted", JsonArray(gone.filter { it.third > since }.map { (k, id, _) -> buildJsonObject { put("kind", k); put("id", id) } }))
             })
+        }
+        if ("keep_run_code" in path) {
+            val b = sent().jsonObject
+            if (b.text("cell") in tables.getValue("cells")) tables.getValue("run_code").compute("${b.text("cell")} ${b.text("hash")}") { _, had ->
+                buildJsonObject { put("cell_id", b.text("cell")); put("code_hash", b.text("hash")); put("code", b.text("ran")); put("last_ran_at", tick()); put("runs", (had?.text("runs")?.toInt() ?: 0) + 1) }
+            }
+            return 204 to ByteArray(0)
+        }
+        // The account gives each run its id itself, and has only those of cells that are there.
+        if (path.endsWith("experiment_runs") && method == "POST") {
+            val new = sent().jsonArray.map { it.jsonObject }
+            if (new.any { "id" in it }) return 403 to """{"code":"42501","message":"permission denied for table experiment_runs"}""".encodeToByteArray()
+            if (new.any { it.text("cell_id") !in tables.getValue("cells") }) return 409 to """{"code":"23503","message":"not there"}""".encodeToByteArray()
+            return 201 to JsonArray(new.map { r -> java.util.UUID.randomUUID().toString().let { id -> JsonObject(r + mapOf("id" to JsonPrimitive(id), "ran_at" to JsonPrimitive(r.text("ran_at")!!.replace("Z", "+00:00")))).also { tables.getValue("experiment_runs")[id] = it } } }).toString().encodeToByteArray()
         }
         if ("share" in path) return shared(method, path, query, if (body.isEmpty()) JsonObject(emptyMap()) else sent().jsonObject)
         val table = path.substringAfterLast('/')
@@ -261,6 +275,75 @@ class SyncTest {
         assertEquals(4, files.values.single().size)
         assertEquals(4L, File(b.library.made(id, b.cells(id)[0].lastRun!!.outputs!!.dir), "1.png").length())
         asked.clear(); b.sync(); a.sync()
+        assertFalse(asked.any { it.startsWith("PATCH") })
+    }
+
+    /** A run of a cell, as the app keeps one. */
+    private suspend fun Workbench.ran(id: String, cell: String, at: String, accuracy: Double) {
+        val code = library.data.value.cells.getValue(cell).content
+        val r = LastRun(RunOutcome.Ok, "", "", null, null, 5, "computer", app.pervestiga.core.codeHash(code), at, null, mapOf("accuracy" to JsonPrimitive(accuracy)))
+        library.change(Op.PatchCell(cell, JsonObject(mapOf("last_run" to Json { encodeDefaults = true }.encodeToJsonElement(LastRun.serializer(), r)))))
+        log.keep(id, cell, code, r)
+    }
+    private fun Workbench.scores(id: String) = log.runs(id).value.map { it.logged.getValue("accuracy").jsonPrimitive.content }
+
+    @Test fun theRunsOfEveryDeviceAreOnEach() = runBlocking {
+        val a = bench("a"); val b = bench("b")
+        val id = a.note("Loss", "first", "x = 1", "gone = 1")
+        val (cell, other) = a.cells(id).map { it.id }
+        // Before it syncs they are here alone, and nobody is told.
+        a.ran(id, cell, "2026-12-24T10:00:00.120Z", 0.5); a.ran(id, other, "2026-12-24T10:01:00.120Z", 0.55)
+        a.library.change(Op.DeleteCell(other))
+        assertTrue(asked.none { "experiment_runs" in it || "run_code" in it })
+        a.sync.on(listOf(id)); a.sync(); a.log.refresh(id)
+        assertEquals(listOf("0.5"), tables.getValue("experiment_runs").values.map { it.getValue("logged").jsonObject.text("accuracy") })
+        assertEquals(listOf("0.55", "0.5"), a.scores(id)) // the one of a cell that has gone stays here
+        b.sync.bring(id); b.log.refresh(id)
+        assertEquals(listOf("0.5"), b.scores(id))
+        // One more on each, with other code.
+        a.ran(id, cell, "2026-12-24T11:00:00.120Z", 0.6)
+        b.code(cell, "x = 2"); b.ran(id, cell, "2026-12-24T12:00:00.120Z", 0.7)
+        a.sync(); b.sync(); a.sync(); a.log.refresh(id); b.log.refresh(id); a.log.refresh(id)
+        assertEquals(listOf("0.7", "0.6", "0.55", "0.5"), a.scores(id)); assertEquals(listOf("0.7", "0.6", "0.5"), b.scores(id))
+        assertEquals(3, tables.getValue("experiment_runs").size)
+        // The code of a run there is read here, whole.
+        val ran = a.log.list(cell).first { it.hash == app.pervestiga.core.codeHash("x = 2") }
+        assertEquals("x = 2", a.log.read(cell, ran.hash))
+        assertEquals("x = 1", b.log.read(cell, app.pervestiga.core.codeHash("x = 1")))
+        // Removed on one, it goes from both.
+        a.log.remove(id, a.log.runs(id).value.first { it.logged.getValue("accuracy").jsonPrimitive.content == "0.7" }.id); b.log.refresh(id)
+        assertEquals(listOf("0.6", "0.5"), b.scores(id))
+        // Without a connection a run is kept here, and goes once there is one.
+        down = true
+        b.ran(id, cell, "2026-12-24T13:00:00.120Z", 0.8); b.sync.look(); b.log.refresh(id)
+        assertEquals(listOf("0.8", "0.6", "0.5"), b.scores(id))
+        assertEquals("x = 2", b.log.read(cell, app.pervestiga.core.codeHash("x = 2")))
+        down = false
+        b.sync(); b.log.refresh(id); a.sync(); a.log.refresh(id)
+        assertEquals("0.8", a.scores(id).first())
+    }
+
+    @Test fun aNewAttemptIsOneOnEveryDevice() = runBlocking {
+        val (a, b, id) = both("lr = 0.1")
+        val new = a.library.attempt(id, "Lower the rate")
+        val n = a.library.data.value.notes.getValue(new)
+        assertEquals("Loss (attempt 2)", n.title); assertEquals(id, n.derivedFrom)
+        assertTrue("Lower the rate" in n.notes && "first" in n.notes)
+        assertEquals(listOf("lr = 0.1"), a.cells(new).map { it.content })
+        assertTrue(File(a.library.folder(new), "note.md").readText().contains("Lower the rate"))
+        // The app is opened again: it still is one.
+        assertEquals(id, Library(a.library.root, a.computer.records).also { it.open() }.data.value.notes.getValue(new).derivedFrom)
+        a.sync.on(listOf(new)); a.sync()
+        assertEquals(id, tables.getValue("notes").getValue(new).text("derived_from"))
+        b.sync.bring(new)
+        assertEquals(id, b.library.data.value.notes.getValue(new).derivedFrom)
+        // One of a note that wasn't there yet: told once that one is.
+        val c = a.note("Alone", "text"); val d = a.library.attempt(c, "Something")
+        a.sync.on(listOf(d)); a.sync()
+        assertNull(tables.getValue("notes").getValue(d).text("derived_from"))
+        a.sync.on(listOf(c)); a.sync(); a.sync(); a.sync()
+        assertEquals(c, tables.getValue("notes").getValue(d).text("derived_from"))
+        asked.clear(); a.sync()
         assertFalse(asked.any { it.startsWith("PATCH") })
     }
 

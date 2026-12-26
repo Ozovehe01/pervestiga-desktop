@@ -25,7 +25,17 @@ extra["uv"] = mapOf(
         "ce3efdfd8ad9db1fc1f4a091695b9c8ad39451d75e4e780dc41e9ef066a932f4",
     ),
 )
-apply(from = rootProject.file("gradle/uv.gradle.kts"))
+extra["ruff"] = mapOf(
+    "linux-x64" to listOf(
+        "https://files.pythonhosted.org/packages/f0/20/fecedea2209f574ab92033b344e01a7f0c2dc76c6d6d19a14c9f8141173f/ruff-0.17.3-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "7fa4b0f931cdbcb8a52044f370a3eb429fb42eb88807b0e800fcaa98dd42b24e",
+    ),
+    "linux-arm64" to listOf(
+        "https://files.pythonhosted.org/packages/3d/66/283e39734f66c8a5ebaa93c22eb7b7515779a0b1d5a5c0ad20e05c0edb41/ruff-0.17.3-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "ab5fa7ed5ce18554ea69d850ad162cbaa0c85fc47c08d83a569f806681c9a6ad",
+    ),
+)
+apply(from = rootProject.file("gradle/programs.gradle.kts"))
 
 tasks.test { environment("LC_ALL", "C.UTF-8") } // as Linux.kt has it on a system without a language
 

@@ -111,6 +111,7 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (terms.isEmpty()) "Notes" else "Found", Modifier.weight(1f), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.faint)
+            IconBtn(Icons.Upload, "Import scripts and notebooks", { desk.import(desk.page?.let { data.notes[it.id]?.projectId }) })
             IconBtn(Icons.Folder, "New project", { asked = Asked.NewProject })
             IconBtn(Icons.Plus, "New note  Ctrl N", { desk.newNote(desk.page?.let { data.notes[it.id]?.projectId }) })
         }
@@ -143,6 +144,7 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                             p.name, false, { desk.set { it.copy(folded = if (folded) it.folded - p.id else it.folded + p.id) } }, folded = folded,
                             menu = { close ->
                                 MenuRow("New note here", { close(); desk.newNote(p.id) })
+                                MenuRow("Import here…", { close(); desk.import(p.id) })
                                 MenuRow("Show folder", { close(); desk.reveal(java.io.File(desk.library.root, p.id)) })
                                 MenuRow("Rename", { close(); asked = Asked.RenameProject(p) })
                                 MenuRow("Delete", { close(); asked = Asked.DeleteProject(p, data.notes.values.count { it.projectId == p.id }) }, color = t.fail)
@@ -305,7 +307,7 @@ private fun Keys(onClose: () -> Unit) = AlertDialog(
     text = {
         Column {
             for ((what, key) in listOf(
-                "Run the cell" to "Ctrl Enter", "Run it and go to the next" to "Shift Enter", "Run it and add a cell below" to "Alt Enter", "Find and replace in the cell" to "Ctrl F",
+                "Run the cell" to "Ctrl Enter", "Run it and go to the next" to "Shift Enter", "Run it and add a cell below" to "Alt Enter", "Find and replace in the cell" to "Ctrl F", "Format the cell’s code" to "Shift Alt F",
                 "New note" to "Ctrl N", "Search notes" to "Ctrl Shift F", "Map" to "Ctrl Shift G", "To the terminal and back" to "Ctrl `", "Open and close the Assistant" to "Ctrl Shift I",
                 "Bold, italic, link" to "Ctrl B, I, K",
                 "Paste in the terminal" to (if (System.getProperty("os.name").startsWith("Windows")) "Ctrl V" else "Ctrl Shift V"),

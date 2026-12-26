@@ -222,6 +222,9 @@ class Sync(
     /** The note this one is under, as the account can have it: when that one is there too. */
     private fun told(n: Note, who: String): String? = n.parentId?.takeIf { p -> kept[p]?.let { it.note != null && !it.gone && it.account == who } == true }
 
+    /** The note this one is a new attempt of, while the account has yet to be told. */
+    private fun from(n: Note, was: Note?, who: String): String? = n.derivedFrom?.takeIf { p -> p != was?.derivedFrom && kept[p]?.let { it.note != null && !it.gone && it.account == who } == true }
+
     /** Whether something here is still to go to the account, or a sub-note of the account's is still to go in its note's folder, which came later. */
     private fun ahead(d: LocalData, id: String): Boolean {
         val k = kept[id] ?: return false
@@ -230,7 +233,7 @@ class Sync(
         val was = k.note ?: return true
         val cells = d.cellsOf(id)
         val before = k.cells.associateBy { it.id }
-        return !same(n, was) || n.projectId != k.project || told(n, k.account) != k.parent || (n.parentId == null && k.parent == null && was.parentId in d.notes) || cells.size != before.size || cells.any { c -> before[c.id]?.let { !same(c, it) || c.position != it.position } ?: true }
+        return !same(n, was) || n.projectId != k.project || told(n, k.account) != k.parent || from(n, was, k.account) != null || (n.parentId == null && k.parent == null && was.parentId in d.notes) || cells.size != before.size || cells.any { c -> before[c.id]?.let { !same(c, it) || c.position != it.position } ?: true }
     }
 
     /** One look at everything that syncs. False: something didn't work, and is tried again. */
@@ -405,17 +408,18 @@ class Sync(
         val up = told(n, who)
         if (was == null) {
             val new = try {
-                notes(rows("POST", "notes", buildJsonObject { put("id", id); put("title", n.title); put("notes", n.notes); put("outcome", n.outcome); put("project_id", n.projectId?.let { projectOf(it) }); if (up != null) put("parent_id", up) }))
+                notes(rows("POST", "notes", buildJsonObject { put("id", id); put("title", n.title); put("notes", n.notes); put("outcome", n.outcome); put("project_id", n.projectId?.let { projectOf(it) }); if (up != null) put("parent_id", up); from(n, null, who)?.let { put("derived_from", it) } }))
             } catch (e: Refused) { throw if (e.code == "23505") FriendlyException("This note is in another Pervestiga account") else e }
             k = k.copy(note = new.first(), project = n.projectId, parent = up)
             keep(id, k)
-        } else if (!same(n, was) || filed != null || up != k.parent) {
+        } else if (!same(n, was) || filed != null || up != k.parent || from(n, was, who) != null) {
             k = k.copy(note = changed("notes", id, was.updatedAt, buildJsonObject {
                 if (n.title != was.title) put("title", n.title)
                 if (n.notes != was.notes) put("notes", n.notes)
                 if (n.outcome != was.outcome) put("outcome", n.outcome)
                 if (filed != null) put("project_id", filed)
                 if (up != k.parent) put("parent_id", up)
+                from(n, was, who)?.let { put("derived_from", it) }
             }, ::notes), project = n.projectId, parent = up)
             keep(id, k)
         }

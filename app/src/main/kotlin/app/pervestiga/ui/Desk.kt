@@ -133,6 +133,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         library.open()
         bench.cells.resume()
         bench.sync.begin()
+        bench.log.begin()
         val d = library.data.value
         (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
     }
@@ -171,6 +172,31 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         parent?.let { p -> set { it.copy(folded = it.folded - p) } }
         open(id)
         fresh = id
+    }
+    /** Makes a new attempt of the note and opens it. */
+    suspend fun attempt(noteId: String, change: String) {
+        page?.takeIf { it.id == noteId }?.write()
+        open(library.attempt(noteId, change))
+    }
+    /** Scripts and notebooks the user has become a note, each a cell of it. */
+    fun import(project: String? = null) = tried {
+        delay(60) // as for export
+        val window = java.awt.Frame.getFrames().firstOrNull { it.isShowing }
+        val files = java.awt.FileDialog(window, "Import", java.awt.FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }.files.toList()
+        if (files.isNotEmpty()) import(files, project)
+    }
+    suspend fun import(files: List<java.io.File>, project: String?) {
+        val read = kotlinx.coroutines.withContext(Dispatchers.IO) { files.map { f -> if (f.length() > app.pervestiga.core.MAX_UPLOAD_BYTES) app.pervestiga.core.tooLarge(f.name) else app.pervestiga.core.prepareUpload(f.name, f.readBytes()) } }
+        val no = read.filterIsInstance<app.pervestiga.core.UploadResult.Failed>()
+        if (no.isNotEmpty()) problem = no.joinToString(" ") { it.error }
+        val ok = read.filterIsInstance<app.pervestiga.core.UploadResult.Ok>().map { it.file }
+        if (ok.isEmpty()) return
+        page?.write()
+        val id = library.create(ok.joinToString(", ") { it.filename }.take(200), project)
+        val now = java.time.Instant.now().toString()
+        library.change(app.pervestiga.core.Op.CreateCells(ok.mapIndexed { i, f -> app.pervestiga.core.Cell(java.util.UUID.randomUUID().toString(), app.pervestiga.desktop.Library.ME, id, f.filename, f.language, f.content, i, createdAt = now, updatedAt = now) }))
+        library.inStep(id)
+        open(id)
     }
     fun newProject(name: String) = tried { library.createProject(name) }
     fun rename(id: String, title: String) = tried { library.rename(id, title.trim()); library.inStep(id); bench.settle(id) }
