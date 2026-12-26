@@ -13,3 +13,4 @@ jobs:
           curl.exe -fsSL -o s.exe https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows/Pervestiga-Setup.exe
           $p = Start-Process .\s.exe -ArgumentList "/qn" -PassThru -Wait
           windows/guard.ps1 "$env:LOCALAPPDATA\PervestigaApp"
+# 2

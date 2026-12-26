@@ -11,6 +11,8 @@ New-LocalUser pvperson -Password (ConvertTo-SecureString $word -AsPlainText -For
 Add-LocalGroupMember -SID "S-1-5-32-545" -Member pvperson -ErrorAction SilentlyContinue
 icacls $at /grant "pvperson:(OI)(CI)F" /T /Q | Out-Null
 @'
+# It starts with the administrator's folders in its environment; these are its own.
+$env:USERPROFILE = [Environment]::GetFolderPath("UserProfile"); $env:USERNAME = "pvperson"; $env:HOMEPATH = $env:USERPROFILE.Substring(2)
 $env:APPDATA = "$env:USERPROFILE\AppData\Roaming"; $env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"; $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
 $null = New-Item -ItemType Directory -Force $env:TEMP
 Get-ChildItem env: | Where-Object { $_.Name -like "UV_*" -or $_.Name -like "JAVA_*" -or $_.Name -like "PSModulePath" } | ForEach-Object { Remove-Item "env:$($_.Name)" }
