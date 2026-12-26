@@ -14,3 +14,4 @@ jobs:
           $p = Start-Process .\s.exe -ArgumentList "/qn" -PassThru -Wait
           windows/guard.ps1 "$env:LOCALAPPDATA\PervestigaApp"
 # 2
+# 3

@@ -16,6 +16,7 @@ $env:USERPROFILE = [Environment]::GetFolderPath("UserProfile"); $env:USERNAME = 
 $env:APPDATA = "$env:USERPROFILE\AppData\Roaming"; $env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"; $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
 $null = New-Item -ItemType Directory -Force $env:TEMP
 Get-ChildItem env: | Where-Object { $_.Name -like "UV_*" -or $_.Name -like "JAVA_*" -or $_.Name -like "PSModulePath" } | ForEach-Object { Remove-Item "env:$($_.Name)" }
+$env:UV_PYTHON_PREFERENCE = "only-managed" # no Python of the computer's own, as at most people's
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 Add-Type -Namespace Pv -Name Guard -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetProcessMitigationPolicy(int policy, ref uint flags, System.IntPtr size);'
 $f = [uint32]1; "Guarded: $([Pv.Guard]::SetProcessMitigationPolicy(16, [ref]$f, [IntPtr]4)), as $env:USERPROFILE"
