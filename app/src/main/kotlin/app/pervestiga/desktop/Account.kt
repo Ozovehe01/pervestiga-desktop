@@ -45,7 +45,7 @@ class NotSignedIn : FriendlyException("Sign in to your Pervestiga account first.
  * The user's Pervestiga account. Notes, cells and terminals have nothing to do with it: it is there for what runs or is
  * kept elsewhere (the Assistant, the cloud, sync), and is asked for when the user first wants one of those.
  */
-class Account(private val file: File, private val computer: Computer, private val site: Site = Site.ours, private val open: (String) -> Unit) {
+class Account(private val file: File, private val computer: Computer, private val site: Site = Site.ours, internal val open: (String) -> Unit) {
     /** Who is signed in. [name]: null until they have chosen one. */
     @Serializable data class Who(val id: String, val email: String, val name: String? = null)
     @Serializable private data class Kept(val who: Who, val token: String, val until: Long, val again: String)
@@ -171,7 +171,7 @@ class Account(private val file: File, private val computer: Computer, private va
         val proof = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()))
         val port = freePort()
         val back = "http://127.0.0.1:$port/signed-in?mark=$mark"
-        throughBrowser(port, "${site.accounts}/auth/v1/authorize?provider=google&redirect_to=${url(back)}&code_challenge=$proof&code_challenge_method=s256", DIDNT_FINISH) { q ->
+        throughBrowser(port, "${site.accounts}/auth/v1/authorize?provider=google&redirect_to=${url(back)}&code_challenge=$proof&code_challenge_method=s256", DIDNT_FINISH, open) { q ->
             if (q["mark"] != mark) return@throughBrowser null
             enter(ask("POST", "/auth/v1/token?grant_type=pkce", buildJsonObject { put("auth_code", q["code"] ?: throw FriendlyException(DIDNT_FINISH)); put("code_verifier", secret) }))
             true

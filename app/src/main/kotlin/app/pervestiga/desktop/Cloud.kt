@@ -121,7 +121,7 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
         val port = freePort()
         val link = ask("POST", "/api/connect/app", buildJsonObject { put("provider", "hf"); put("nonce", mark); put("port", port) }, Link.serializer()).url
         val didnt = "Hugging Face wasn’t connected. Try again."
-        throughBrowser(port, link, didnt) { q ->
+        throughBrowser(port, link, didnt, account.open) { q ->
             when {
                 q["n"] != mark -> null // another program's knock on the door
                 q["r"] == null -> throw FriendlyException(if (q["error"] == "cancelled") "Nothing was connected." else didnt)

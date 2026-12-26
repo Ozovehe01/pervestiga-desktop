@@ -40,19 +40,19 @@ suspend fun freePort(): Int = withContext(Dispatchers.IO) { java.net.ServerSocke
  * Has the user do something in their own browser that ends at [port] here, which only answers while this waits. [take] has
  * what came back: true when it was that, null when it was another program's knock on the door, which ends nothing.
  */
-suspend fun throughBrowser(port: Int, address: String, unfinished: String, take: suspend (Map<String, String>) -> Boolean?) {
+suspend fun throughBrowser(port: Int, address: String, unfinished: String, open: (String) -> Unit, take: suspend (Map<String, String>) -> Boolean?) {
     val done = kotlinx.coroutines.CompletableDeferred<Unit>()
     kotlinx.coroutines.withTimeoutOrNull(10 * 60_000L) {
         kotlinx.coroutines.coroutineScope {
             val waiting = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 app.pervestiga.core.catchReturn(port) { came ->
                     val q = came.substringAfter('?', "").split('&').associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
-                    val why = try { if (take(q) == null) return@catchReturn "This isn’t what Pervestiga started."; null } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e, "sign_in") }
+                    val why = try { if (take(q) == null) return@catchReturn "This isn’t the one Pervestiga started."; null } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e, "sign_in") }
                     if (why == null) done.complete(Unit) else done.completeExceptionally(FriendlyException(why))
                     why
                 }
             }
-            app.pervestiga.ui.openOutside(address)
+            open(address)
             try { done.await() } finally { waiting.cancel() }
         }
     } ?: throw FriendlyException(unfinished)
