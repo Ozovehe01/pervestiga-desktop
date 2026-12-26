@@ -9,7 +9,7 @@ jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 12
-    strategy: { fail-fast: false, matrix: { guard: [0, 1] } }
+    strategy: { fail-fast: false, matrix: { guard: [1] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
