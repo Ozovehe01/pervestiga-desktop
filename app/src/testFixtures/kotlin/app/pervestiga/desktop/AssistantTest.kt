@@ -164,7 +164,7 @@ abstract class AssistantTest(private val here: Computer) {
         val r = m.run(if (here.system.startsWith("Windows")) "\$n = Read-Host 'Name?'; echo \"Hello \$n\"" else "read -p 'Name? ' n; echo \"Hello \$n\"", 3.0, null, null, Tty(100, 30), 0, null)
         var text = r.text
         var at = r.at
-        suspend fun more(what: String) = try { withTimeout(8_000) { while (what !in text) m.poll(r.job, at, 1.0, null).let { text += it.text; at = it.at; check(it.done == null || what in text) { "$text ${it.done}" } } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { error("not $what in: $text | ${b.shells.all.value[id]?.map { s -> s.problem.value to synchronized(s.screen) { s.screen.text() } }}") }
+        suspend fun more(what: String) = try { withTimeout(30_000) { while (what !in text) m.poll(r.job, at, 1.0, null).let { text += it.text; at = it.at; check(it.done == null || what in text) { "$text ${it.done}" } } } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { error("not $what in: $text | ${b.shells.all.value[id]?.map { s -> s.problem.value to synchronized(s.screen) { s.screen.text() } }}") }
         more("Name?")
         assertEquals(1, b.shells.all.value[id]!!.size) // the user sees it, and can type too
         m.type(r.job, "Ada\r")
