@@ -68,6 +68,8 @@ fun FoldedSidebar(desk: Desk) {
             PaneBtn("Show notes", Pane.Left) { desk.set { it.copy(list = true) } }
             IconBtn(Icons.Search, "Search notes  Ctrl Shift F", desk::find)
             IconBtn(Icons.Plus, "New note  Ctrl N", { desk.newNote(desk.page?.let { data.notes[it.id]?.projectId }) })
+            IconBtn(Icons.Map, "Map  Ctrl Shift G", { desk.show(Desk.Over.Map()) }, tint = if (desk.over is Desk.Over.Map) t.fg else null)
+            IconBtn(Icons.Image, "Figures", { desk.show(Desk.Over.Figures) }, tint = if (desk.over == Desk.Over.Figures) t.fg else null)
             Spacer(Modifier.weight(1f))
             Update(desk) { said, does, act -> if (does != null) IconBtn(Icons.Download, "$said. $does", act) }
             SettingsMenu(desk)
@@ -103,6 +105,10 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
             )
             if (query.isNotEmpty()) IconBtn(Icons.X, "Clear", { query = "" }, size = 22.dp)
         }
+        Column(Modifier.padding(top = 8.dp)) {
+            Place(Icons.Map, "Map", "Ctrl Shift G", desk.over is Desk.Over.Map) { desk.show(Desk.Over.Map()) }
+            Place(Icons.Image, "Figures", null, desk.over == Desk.Over.Figures) { desk.show(Desk.Over.Figures) }
+        }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (terms.isEmpty()) "Notes" else "Found", Modifier.weight(1f), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.faint)
             IconBtn(Icons.Folder, "New project", { asked = Asked.NewProject })
@@ -114,7 +120,7 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
             LazyColumn(Modifier.weight(1f)) {
                 items(found, key = { it.id }) { n ->
                     val hit = remember(data, query, n.id) { data.searchHit(n.id, terms) }
-                    Entry(displayTitle(n.title), n.id == desk.page?.id, { desk.open(n.id) }, under = hit?.line)
+                    Entry(displayTitle(n.title), n.id == desk.page?.id && desk.over == null, { desk.open(n.id) }, under = hit?.line)
                 }
                 if (found.isEmpty()) item { Muted("No note has that.", Modifier.padding(16.dp), color = t.faint) }
             }
@@ -170,6 +176,21 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
     }
 }
 
+/** What shows all the notes at once. */
+@Composable
+private fun Place(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, keys: String?, chosen: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val over by source.collectIsHoveredAsState()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(28.dp).hoverable(source).background(if (chosen) t.line else if (over) t.tint else Color.Transparent, CutSm).plainClick(onClick = onClick).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BjIcon(icon, tint = if (chosen) t.fg else t.muted, size = 15.dp)
+        Text(name, Modifier.weight(1f), style = Type.sm, color = if (chosen) t.fg else t.muted, maxLines = 1)
+        if (keys != null && over) Text(keys, style = Type.xs, color = t.faint, maxLines = 1)
+    }
+}
+
 /** A note in the list. [depth]: how far in it is. [room]: its name leaves room for the arrow of those beside it that have sub-notes. */
 private class Listed(val note: Note, val depth: Int, val hasSubs: Boolean, val room: Boolean)
 
@@ -179,7 +200,7 @@ private fun NoteEntry(desk: Desk, at: Listed, running: Boolean, projects: List<P
     var moving by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var under by remember { mutableStateOf(false) }
-    Entry(displayTitle(note.title), note.id == desk.page?.id, { desk.open(note.id) }, depth = at.depth, room = at.room, running = running, fold = if (at.hasSubs) (note.id in desk.settings.folded) to { desk.set { it.copy(folded = if (note.id in it.folded) it.folded - note.id else it.folded + note.id) } } else null, pinned = note.pinnedAt != null, onMenuClosed = { moving = false; exporting = false; under = false }, menu = { close ->
+    Entry(displayTitle(note.title), note.id == desk.page?.id && desk.over == null, { desk.open(note.id) }, depth = at.depth, room = at.room, running = running, fold = if (at.hasSubs) (note.id in desk.settings.folded) to { desk.set { it.copy(folded = if (note.id in it.folded) it.folded - note.id else it.folded + note.id) } } else null, pinned = note.pinnedAt != null, onMenuClosed = { moving = false; exporting = false; under = false }, menu = { close ->
         if (exporting) app.pervestiga.core.ExportFormat.entries.forEach { f -> MenuRow(f.label, { close(); desk.export(note.id, f) }) }
         else if (under) parentCandidates(note.id, desk.library.data.collectAsState().value.index()).filter { it.id != note.parentId }.sortedBy { displayTitle(it.title).lowercase() }
             .forEach { n -> MenuRow(displayTitle(n.title), { close(); desk.move(note.id, null, n.id) }) }
@@ -189,6 +210,7 @@ private fun NoteEntry(desk: Desk, at: Listed, running: Boolean, projects: List<P
             projects.filter { it.id != note.projectId || note.parentId != null }.forEach { p -> MenuRow(p.name, { close(); desk.move(note.id, p.id) }) }
         } else {
             MenuRow("New sub-note", { close(); desk.newNote(parent = note.id) })
+            MenuRow("Map around it", { close(); desk.show(Desk.Over.Map(note.id)) })
             MenuRow("Show folder", { close(); desk.reveal(desk.library.folder(note.id)) })
             MenuRow(if (note.pinnedAt != null) "Unpin" else "Pin to top", { close(); desk.library.pin(note.id, note.pinnedAt == null) })
             if (note.id in desk.bench.sync.notes.collectAsState().value) MenuRow("Stop saving to cloud", { close(); desk.unsyncing = note.id }) else MenuRow("Save to cloud", { close(); desk.sync(note.id) })
@@ -284,7 +306,7 @@ private fun Keys(onClose: () -> Unit) = AlertDialog(
         Column {
             for ((what, key) in listOf(
                 "Run the cell" to "Ctrl Enter", "Run it and go to the next" to "Shift Enter", "Run it and add a cell below" to "Alt Enter", "Find and replace in the cell" to "Ctrl F",
-                "New note" to "Ctrl N", "Search notes" to "Ctrl Shift F", "To the terminal and back" to "Ctrl `", "Open and close the Assistant" to "Ctrl Shift I",
+                "New note" to "Ctrl N", "Search notes" to "Ctrl Shift F", "Map" to "Ctrl Shift G", "To the terminal and back" to "Ctrl `", "Open and close the Assistant" to "Ctrl Shift I",
                 "Bold, italic, link" to "Ctrl B, I, K",
                 "Paste in the terminal" to (if (System.getProperty("os.name").startsWith("Windows")) "Ctrl V" else "Ctrl Shift V"),
             )) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {

@@ -52,7 +52,9 @@ class MainWindow(private val desk: Desk) {
         e.awtEventOrNull?.let { k -> if (k.id == java.awt.event.KeyEvent.KEY_TYPED && k.isControlDown && !k.isAltDown && !k.isAltGraphDown) return true }
         if (desk.signingIn != null || e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
         when {
+            e.key == Key.G && e.isShiftPressed -> desk.show(Desk.Over.Map())
             e.key == Key.Grave -> desk.page?.let { p ->
+                desk.back()
                 if (desk.typing) {
                     val folded = desk.settings.alone
                     if (folded) desk.set { it.copy(alone = false) }
@@ -63,7 +65,7 @@ class MainWindow(private val desk: Desk) {
                 (desk.shown[p.id]?.takeIf { it in open } ?: open.lastOrNull())?.let { desk.show(p.id, it) } ?: desk.newShell(p.id)
             }
             e.key == Key.F && e.isShiftPressed -> desk.find()
-            e.key == Key.I && e.isShiftPressed -> if (desk.page != null) { if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
+            e.key == Key.I && e.isShiftPressed -> if (desk.page != null) { if (desk.over != null) { desk.back(); desk.assistant() } else if (desk.settings.assistant && !desk.asking) desk.set { it.copy(assistant = false) } else desk.assistant() }
             // In a terminal these are the program's.
             desk.typing || e.isShiftPressed -> return false
             e.key == Key.N -> desk.newNote(desk.page?.let { desk.library.data.value.notes[it.id]?.projectId })
@@ -91,12 +93,17 @@ class MainWindow(private val desk: Desk) {
                         desk.problem?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.problem = null }) }
                         desk.told?.let { Notice(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss = { desk.told = null }, error = false) }
                         val page = desk.page
-                        if (page == null) Nothing() else androidx.compose.runtime.key(page) {
+                        when (val o = desk.over) {
+                            null -> if (page == null) Nothing()
+                            is Desk.Over.Map -> androidx.compose.runtime.key(o) { MapPage(desk, o.around) }
+                            Desk.Over.Figures -> FiguresPage(desk)
+                        }
+                        if (page != null) androidx.compose.runtime.key(page) {
                             // Folded or not, the note takes what changes in its folder, and is where it was left.
                             LaunchedEffect(Unit) { page.follow() }
                             LaunchedEffect(Unit) { desk.bench.auto.follow(page.id, { page.id !in desk.settings.manual }) { page.writing } }
                             val list = remember { LazyListState() }
-                            Beside(page.id) { Panes(page.id, page.title) { NotePane(desk, page, list, it.takesFiles(desk::bring)) } }
+                            if (desk.over == null) Beside(page.id) { Panes(page.id, page.title) { NotePane(desk, page, list, it.takesFiles(desk::bring)) } }
                         }
                     }
                 }

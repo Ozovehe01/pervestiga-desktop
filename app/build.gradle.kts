@@ -40,5 +40,7 @@ tasks.processResources {
 }
 
 tasks.test {
+    // Where the tests leave pictures of the screens, to be looked at: -Pshots=folder.
+    providers.gradleProperty("shots").orNull?.let { systemProperty("shots", it); outputs.upToDateWhen { false } }
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

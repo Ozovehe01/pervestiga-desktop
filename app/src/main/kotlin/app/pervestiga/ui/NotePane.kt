@@ -94,6 +94,7 @@ fun NotePane(desk: Desk, page: Page, list: LazyListState, modifier: Modifier = M
     val bar = remember(page) { FormatBarController() }
     var target by remember(page) { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(desk.toCell) { desk.toCell?.let { target = it; desk.toCell = null } }
     // A cell just made, or one gone to.
     LaunchedEffect(target, cells.size) {
         val at = cells.indexOfFirst { it.id == target }

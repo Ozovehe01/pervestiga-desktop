@@ -22,6 +22,9 @@ Results keep up with the note. When a cell's code changes, here or by another pr
 again by itself, and so do the cells that import it or name a file that changed. This starts once you have run a cell in the
 note, covers the cells that run on your computer, and waits while you type. **Auto run**, above the title, turns it off.
 
+Write `[[` and a note's title to link to it. **Map** shows how the notes connect: links and sub-notes, and which ones worked
+or failed. **Figures** gathers every plot, chart and animation the notes' latest runs made.
+
 A cell can also run in the cloud, on a GPU or in R, Julia, C, C++, Fortran or MATLAB. For that you sign in, and the cell's
 code is sent to Pervestiga. What it prints and makes comes back into the note's folder.
 

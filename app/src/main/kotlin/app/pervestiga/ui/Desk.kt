@@ -35,6 +35,20 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
 
     /** The open note. */
     var page by mutableStateOf<Page?>(null); private set
+    /** What is in front of the notes, or none of it: the open note is. */
+    var over by mutableStateOf<Over?>(null); private set
+    /** All that the notes hold, at once. */
+    sealed interface Over {
+        /** How the notes connect. [around]: the note it is about. */
+        data class Map(val around: String? = null) : Over
+        data object Figures : Over
+    }
+    fun show(o: Over) { page?.write(); told = null; over = o }
+    fun back() { over = null }
+    /** The cell the open note is to go to. */
+    var toCell by mutableStateOf<String?>(null)
+    fun openAt(noteId: String, cellId: String) { open(noteId); if (page?.id == noteId) toCell = cellId }
+
     /** What went wrong last, until it is read. */
     var problem by mutableStateOf<String?>(null)
     /** What was done, where that can't be seen by itself. */
@@ -93,6 +107,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
     fun find() { if (!settings.list) set { it.copy(list = true) }; finding = true }
 
     fun open(id: String) {
+        over = null
         if (settings.alone) set { it.copy(alone = false) }
         if (page?.id == id || id !in library.data.value.notes) return
         leave()
