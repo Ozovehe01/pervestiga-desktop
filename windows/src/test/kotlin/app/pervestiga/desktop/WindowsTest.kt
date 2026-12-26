@@ -68,7 +68,7 @@ class WindowsTest : ComputerTest(Windows) {
         val dir = Files.createTempDirectory("tools é").toFile()
         val bare = object : Computer by Windows { override val path get() = System.getenv("SystemRoot").let { "$it\\System32;$it;$it\\System32\\WindowsPowerShell\\v1.0" }; override val gh get() = null; override val after = Brought(dir, false).folders() + File(System.getenv("APPDATA"), "npm").path }
         fun said(program: String, command: String): Pair<Int, String> = ProcessBuilder(program, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$command; exit ${'$'}LASTEXITCODE").directory(dir).redirectErrorStream(true).apply {
-            environment().keys.removeAll { it.equals("PATH", true) }
+            environment().keys.removeAll { it.equals("PATH", true) || it.startsWith("npm_config_", true) } // the test machine keeps npm's programs elsewhere
             environment() += bare.using(null) + Windows.scripts(null)
         }.start().let { p -> p.outputStream.close(); val t = p.inputStream.bufferedReader().readText(); p.waitFor() to t }
         for (shell in listOfNotNull("powershell.exe", listOf("C:\\Program Files\\PowerShell\\7\\pwsh.exe").firstOrNull { File(it).isFile })) {
