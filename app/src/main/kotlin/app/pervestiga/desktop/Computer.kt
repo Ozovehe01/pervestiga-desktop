@@ -41,6 +41,9 @@ interface Computer {
     /** Where programs are looked for, as in the user's own terminal: an app started from its icon isn't told. */
     val path: String get() = System.getenv("PATH").orEmpty()
 
+    /** Folders with programs that come after the user's own: what they haven't got is found there. */
+    val after: List<String> get() = emptyList()
+
     /** The user's own shell. [environment] is the note's Python environment, to be in use when it is ready to type in; [work]: a folder for what the shell reads as it starts. */
     fun shell(environment: File?, work: File): ShellStart
 
@@ -91,7 +94,7 @@ private val sh = listOf("/bin/bash", "/usr/bin/bash").firstOrNull { File(it).can
 /** A folder on the way to a program, before the ones that are there. */
 internal fun Computer.pathWith(environment: File?): String =
     // GitHub's own program is the user's where they have it; the one the app brought comes after.
-    listOfNotNull(environment?.let { File(it, programs).path }, path, gh?.let { broughtGh(it).parent }).joinToString(File.pathSeparator)
+    listOfNotNull(environment?.let { File(it, programs).path }, path, gh?.let { broughtGh(it).parent }, *after.toTypedArray()).joinToString(File.pathSeparator)
 
 /** Where the app keeps GitHub's own program when it brought it. */
 internal fun Computer.broughtGh(packed: Packed) = File(own, "gh/" + packed.sha256.take(12) + "/" + packed.program.substringAfterLast('/'))

@@ -28,6 +28,9 @@ jobs:
       - name: Use it
         shell: pwsh
         run: windows/look.ps1 "$env:LOCALAPPDATA\PervestigaApp\Pervestiga.exe" "$env:RUNNER_TEMP\pictures"
+      - name: Use it as a person whose links aren't followed
+        shell: pwsh
+        run: windows/guard.ps1 windows/build/compose/binaries/main/app/Pervestiga
       # The app as it is, for the Store's package.
       - uses: actions/upload-artifact@v4
         with:

@@ -36,6 +36,7 @@ apply(from = rootProject.file("gradle/programs.gradle.kts"))
 
 // The installer is jpackage's own, and does two things more: it asks an app that is open to close, before anything is replaced or
 // removed, and opens the app when it is done (not where it was told to be silent). It asks as Windows does when a person signs out.
+// By the desktop: what the installer starts itself follows no link that a person made (RedirectionGuard), and neither would its Python.
 // A close message goes to every window of the app, and closed with it is the hidden one by which Java ends: the app then never does.
 val template by tasks.registering {
     val to = layout.buildDirectory.dir("installer")
@@ -46,7 +47,7 @@ val template by tasks.registering {
         check(own.split(end).size == 2) { "jpackage's installer isn't as it was" }
         val more = """
             <util:CloseApplication Id="PvClose" Target="Pervestiga.exe" CloseMessage="no" EndSessionMessage="yes" RebootPrompt="no" Timeout="20" />
-            <CustomAction Id="PvOpen" Directory="INSTALLDIR" ExeCommand="&quot;[INSTALLDIR]Pervestiga.exe&quot;" Return="asyncNoWait" />
+            <CustomAction Id="PvOpen" Directory="INSTALLDIR" ExeCommand="&quot;[WindowsFolder]explorer.exe&quot; &quot;[INSTALLDIR]Pervestiga.exe&quot;" Return="asyncNoWait" />
             <InstallExecuteSequence>
               <Custom Action="WixCloseApplications" Before="RemoveExistingProducts" />
               <Custom Action="PvOpen" After="InstallFinalize">NOT REMOVE AND UILevel &gt;= 3</Custom>

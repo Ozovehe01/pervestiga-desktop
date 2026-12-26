@@ -28,6 +28,7 @@ public static void Type(string text) {
         if (shift) Key(0x10, true, 15);
     }
 }
+[DllImport("kernel32.dll")] public static extern bool GetProcessMitigationPolicy(System.IntPtr process, int policy, out uint flags, System.IntPtr size);
 [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr w, out Box b);
 [DllImport("user32.dll")] public static extern int MapWindowPoints(System.IntPtr from, System.IntPtr to, ref Box b, uint points);

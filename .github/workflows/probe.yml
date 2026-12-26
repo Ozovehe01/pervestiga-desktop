@@ -3,52 +3,13 @@ on:
   push: { branches: ["claude/**"], paths: [.github/workflows/probe.yml] }
 permissions: { contents: read }
 jobs:
-  guard:
+  before: # the version that is out has to fail here, as it did for a person
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - shell: powershell
+      - uses: actions/checkout@v4
+      - shell: pwsh
         run: |
-          $ErrorActionPreference = "Continue"
-          Add-Type -Namespace P -Name M -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool GetProcessMitigationPolicy(IntPtr h, int p, out uint f, IntPtr n); [DllImport("kernel32.dll")] public static extern bool SetProcessMitigationPolicy(int p, ref uint f, IntPtr n);'
-          function Guard($p) { $f = [uint32]0; $ok = [P.M]::GetProcessMitigationPolicy($p.Handle, 16, [ref]$f, [IntPtr]4); "$($p.ProcessName) $($p.Id): read=$ok flags=$f" }
-          Guard (Get-Process -Id $PID); Get-Process explorer -ErrorAction SilentlyContinue | % { Guard $_ }
-          [Environment]::OSVersion.VersionString
           curl.exe -fsSL -o s.exe https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows/Pervestiga-Setup.exe
-          $p = Start-Process .\s.exe -ArgumentList "/passive" -PassThru; $null = $p.Handle; $p.WaitForExit(200000)
-          Start-Sleep 15
-          "--- the app as the installer opens it"
-          Get-Process Pervestiga | % { Guard $_ }; Get-Process msiexec -ErrorAction SilentlyContinue | % { Guard $_ }
-          Get-Process Pervestiga | Stop-Process -Force; Start-Sleep 2
-          $app = "$env:LOCALAPPDATA\PervestigaApp\Pervestiga.exe"
-          $uv = (Get-ChildItem "$env:LOCALAPPDATA\PervestigaApp" -Recurse -Filter uv.exe | Select -First 1).FullName; $uv
-          "--- a guarded process"
-          $f = [uint32]1; "set: " + [P.M]::SetProcessMitigationPolicy(16, [ref]$f, [IntPtr]4); Guard (Get-Process -Id $PID)
-          $c = Start-Process cmd.exe -ArgumentList "/c timeout 20" -PassThru -WindowStyle Hidden; "child: "; Guard $c
-          mkdir n | Out-Null; cd n
-          & $uv venv --no-project --allow-existing --relocatable --managed-python --python 3.14 .venv 2>&1 | % { "$_" }; "exit $LASTEXITCODE"
-          Get-ChildItem "$env:APPDATA\uv\python" -Force | % { "$($_.Mode) $($_.Name)" }
-          "again:"; & $uv venv --no-project --allow-existing --relocatable --managed-python --python 3.14 .venv 2>&1 | % { "$_" }; "exit $LASTEXITCODE"
-          $real = (Get-ChildItem "$env:APPDATA\uv\python" -Directory | ? { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.Name -match '^cpython-\d+\.\d+\.\d+-' } | Select -First 1).FullName + "\python.exe"; $real
-          "by its path:"; & $uv venv --no-project --allow-existing --relocatable --python $real .venv 2>&1 | % { "$_" }; "exit $LASTEXITCODE"; & .\.venv\Scripts\python.exe -c "print('python runs')"
-          & $uv pip install --python .venv\Scripts\python.exe pip ipython 2>&1 | Select -Last 2 | % { "$_" }; & .\.venv\Scripts\python.exe -m pip --version
-          "--- opened by the shell, from the guarded one"
-          Start-Process explorer.exe -ArgumentList "`"$app`""; Start-Sleep 15; Get-Process Pervestiga -ErrorAction SilentlyContinue | % { Guard $_ }
-          Get-Process Pervestiga -ErrorAction SilentlyContinue | Stop-Process -Force
-          "--- by WMI, from the guarded one"
-          $r = ([wmiclass]"Win32_Process").Create("`"$app`""); $r.ReturnValue; Start-Sleep 12; Get-Process Pervestiga -ErrorAction SilentlyContinue | % { Guard $_ }
-  node:
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - shell: powershell
-        run: |
-          $ErrorActionPreference = "Continue"
-          winget --version
-          foreach ($c in "npm","node","git","cargo","go","ffmpeg","java","claude") { "=== $c"; winget search --command $c --source winget --accept-source-agreements --disable-interactivity 2>&1 | Select -Last 12 | % { "$_" } }
-          "=== show"; winget show --id OpenJS.NodeJS.LTS -e --source winget --disable-interactivity | Select -Last 30
-          Get-Command node, npm -All | % { $_.Source }
-          "=== user scope"; winget install --id OpenJS.NodeJS.LTS -e --source winget --scope user --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Select -Last 5 | % { "$_" }; "exit $LASTEXITCODE"
-          "=== claude"; $env:PATH = ($env:PATH -split ';' | ? { $_ -notmatch 'nodejs' }) -join ';'
-          irm https://claude.ai/install.ps1 | iex
-          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+          $p = Start-Process .\s.exe -ArgumentList "/qn" -PassThru -Wait
+          windows/guard.ps1 "$env:LOCALAPPDATA\PervestigaApp"

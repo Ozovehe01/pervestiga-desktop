@@ -63,6 +63,27 @@ class WindowsTest : ComputerTest(Windows) {
         } finally { gitHub.stop(0); dir.deleteRecursively() }
     }
 
+    /** Who has no Node and no git types npm and git: they are got, once, and what npm installs for everywhere is there at once. */
+    @Test fun npmAndGitAreGotWhenTheyAreUsed() {
+        val dir = Files.createTempDirectory("tools é").toFile()
+        val bare = object : Computer by Windows { override val path get() = System.getenv("SystemRoot").let { "$it\\System32;$it;$it\\System32\\WindowsPowerShell\\v1.0" }; override val gh get() = null; override val after = Brought(dir, false).folders() + File(System.getenv("APPDATA"), "npm").path }
+        fun said(program: String, command: String): Pair<Int, String> = ProcessBuilder(program, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$command; exit ${'$'}LASTEXITCODE").directory(dir).redirectErrorStream(true).apply {
+            environment().keys.removeAll { it.equals("PATH", true) }
+            environment() += bare.using(null) + Windows.scripts(null)
+        }.start().let { p -> p.outputStream.close(); val t = p.inputStream.bufferedReader().readText(); p.waitFor() to t }
+        for (shell in listOfNotNull("powershell.exe", listOf("C:\\Program Files\\PowerShell\\7\\pwsh.exe").firstOrNull { File(it).isFile })) {
+            dir.listFiles().orEmpty().filter { it.name.startsWith("node-") || it.name.startsWith("git-") }.forEach { it.deleteRecursively() }
+            said(shell, "npm --version").let { (e, t) -> assertTrue("$e $t", e == 0 && "first time" in t && Regex("(?m)^\\d+\\.\\d+\\.\\d+").containsMatchIn(t)) }
+            said(shell, "npm --version").let { (e, t) -> assertTrue("$e $t", e == 0 && "first time" !in t) }
+            said(shell, "git --version").let { (e, t) -> assertTrue("$e $t", e == 0 && "git version" in t) }
+            said(shell, "git clone --depth 1 https://github.com/Ozovehe01/pervestiga-desktop.git got").let { (e, t) -> assertTrue("$e $t", e == 0 && File(dir, "got/README.md").isFile) }
+            File(dir, "got").deleteRecursively()
+            said(shell, "npm install -g semver@7.7.2; semver 1.2.3 -i minor").let { (e, t) -> assertTrue("$e $t", e == 0 && "1.3.0" in t) }
+            said(shell, "npm uninstall -g semver")
+        }
+        dir.deleteRecursively()
+    }
+
     /** What is installed while the app is open is found by the next terminal. */
     @Test fun whatIsInstalledMeanwhileIsFound() {
         val was = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, "Environment", "Path")) Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, "Environment", "Path") else null

@@ -32,6 +32,9 @@ function Remove-It {
     if (Test-Path (Split-Path $app)) { Get-ChildItem (Split-Path $app) -Recurse | Select-Object -First 20 | ForEach-Object { Write-Host "  $($_.FullName)" } }
 }
 
+# Windows' installer follows no link that a person made. An app that does the same can't use its Python (windows/guard.ps1).
+function Free { @(Get-Process Pervestiga -ErrorAction SilentlyContinue | Where-Object { $f = [uint32]0; [void][Look.Hand]::GetProcessMitigationPolicy($_.Handle, 16, [ref]$f, [IntPtr]4); $f -band 1 }).Count -eq 0 }
+
 # The app's record of each note: had it not known a folder again, it would have made another.
 function Known { (Get-ChildItem "$own\notes" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name }) -join "," }
 
@@ -46,6 +49,7 @@ Say "The notes' $before files are all there ($after)" ($before -gt 0 -and $befor
 $step = "21"; Write-Host "`n== Setting it up opens it"
 Set-Up $Old @()
 $there = Front-App 40; Say "It opened by itself" $there
+Say "It follows the links that a person made" (Free)
 if (-not $there) { Open-App }
 Say "It is $OldVersion ($(Version))" ((Version) -eq $OldVersion)
 Say "It has its shortcuts" ((Shortcuts).Count -ge 2)
@@ -57,6 +61,7 @@ $step = "22"; Write-Host "`n== A newer one is installed by hand while it is open
 $was = (Get-Process Pervestiga | Select-Object -First 1).Id
 Set-Up $New @()
 Say "It opened by itself" (Front-App 40)
+Say "It follows the links that a person made" (Free)
 Say "The one that was open closed" (-not (Get-Process -Id $was -ErrorAction SilentlyContinue))
 if (Get-Process -Id $was -ErrorAction SilentlyContinue) { & jstack $was | Select-Object -First 150 }
 Say "It is $NewVersion ($(Version))" ((Version) -eq $NewVersion)
@@ -102,6 +107,7 @@ try {
     Start-Sleep 4; Picture "26-installing"
     if (-not (Wait-For "The new version is installed" 180 { (Version) -eq $NewVersion })) { $bad++ }
     Say "It opened by itself" (Front-App 60)
+Say "It follows the links that a person made" (Free)
     Start-Sleep 20 # past the time in which the helper would open one more
     Say "It opened once" (@(Get-Process Pervestiga | Where-Object { $_.MainWindowHandle -ne 0 }).Count -eq 1)
     Say "The installer was cleared away" (-not (Test-Path "$own\updates\Pervestiga-$NewVersion.exe"))

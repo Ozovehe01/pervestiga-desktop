@@ -15,6 +15,7 @@ import com.sun.jna.win32.StdCallLibrary
 import java.io.File
 
 fun main(args: Array<String>) {
+    if (args.isEmpty() && Windows.reopened()) return
     if (Windows.closed) Windows.settleIn()
     pervestiga(Windows, args)
 }
@@ -46,13 +47,36 @@ object Windows : Computer {
         System.setProperty("jdk.net.unixdomain.tmpdir", File(temp, "none").path)
         if (own.exists()) return
         val coming = File(own.parentFile, "coming").apply { deleteRecursively() }
-        File(local, "Pervestiga").listFiles().orEmpty().filter { it.name !in setOf("python", "programs", "updates", "commands", "jobs") }.forEach { it.copyRecursively(File(coming, it.name), overwrite = true) { _, _ -> OnErrorAction.SKIP } }
+        File(local, "Pervestiga").listFiles().orEmpty().filter { it.name !in setOf("python", "programs", "tools", "updates", "commands", "jobs") }.forEach { it.copyRecursively(File(coming, it.name), overwrite = true) { _, _ -> OnErrorAction.SKIP } }
         if (coming.exists()) coming.renameTo(own)
         // Unless it was installed before: what it knew then is newer.
         if (!records.exists()) for (part in listOf("notes", "sync")) File(own, part).takeIf { it.exists() }?.let { from -> if (from.copyRecursively(File(records, part), overwrite = true) { _, _ -> OnErrorAction.SKIP }) from.deleteRecursively() }
     }
+    /**
+     * Windows' installer follows no link that a person made (RedirectionGuard), nor does any program it starts: an app it
+     * opened, and with it every cell and terminal, couldn't use a Python or a package that is reached by one. Such an app
+     * is opened again by the desktop, as from its icon. True: this one is to end.
+     */
+    internal fun reopened(): Boolean = runCatching {
+        val app = System.getProperty("jpackage.app-path")
+        if (packaged != null || app == null || !guarded) return false
+        val mark = File(own, "reopened")
+        if (System.currentTimeMillis() - mark.lastModified() < 60_000) return false // it didn't help: once is enough
+        own.mkdirs(); mark.writeText("")
+        ProcessBuilder(File(System.getenv("SystemRoot"), "explorer.exe").path, app).start()
+        true
+    }.getOrDefault(false)
+    internal val guarded: Boolean get() {
+        val flags = IntByReference()
+        val kernel = Native.load("kernel32", Kernel::class.java)
+        return kernel.GetProcessMitigationPolicy(kernel.GetCurrentProcess(), 16, flags, com.sun.jna.platform.win32.BaseTSD.SIZE_T(4)) && flags.value and 1 != 0
+    }
+
+    private val arm = System.getenv("PROCESSOR_ARCHITECTURE").orEmpty().startsWith("ARM", ignoreCase = true)
+    override val after by lazy { Brought(File(own, "tools"), arm).folders() + File(System.getenv("APPDATA").orEmpty(), "npm").path + File(System.getProperty("user.home"), ".local\\bin").path }
+
     // GitHub's release, with the checksums it published for it (gh_2.89.0_checksums.txt).
-    override val gh get() = if (System.getenv("PROCESSOR_ARCHITECTURE").orEmpty().startsWith("ARM", ignoreCase = true)) Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_arm64.zip", "dfffa1fba55ae9c1ba53c307038ddce26ace3db29c9af329e98d568eceae7d98", "bin/gh.exe")
+    override val gh get() = if (arm) Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_arm64.zip", "dfffa1fba55ae9c1ba53c307038ddce26ace3db29c9af329e98d568eceae7d98", "bin/gh.exe")
         else Packed("https://github.com/cli/cli/releases/download/v2.89.0/gh_2.89.0_windows_amd64.zip", "f3326f6406c98c99701b257d77e2b040eedf83d0176c2c2e9809aa339ceb467e", "bin/gh.exe")
     override val ghSettings get() = System.getenv("GH_CONFIG_DIR")?.ifBlank { null }?.let(::File) ?: System.getenv("XDG_CONFIG_HOME")?.ifBlank { null }?.let { File(it, "gh") } ?: File(System.getenv("APPDATA"), "GitHub CLI")
     override fun remember(name: String, user: String, secret: String): Boolean {
@@ -154,6 +178,8 @@ object Windows : Computer {
     @Suppress("FunctionName")
     private interface Kernel : Library {
         fun SetConsoleCtrlHandler(handler: Pointer?, add: Boolean): Boolean
+        fun GetCurrentProcess(): Pointer
+        fun GetProcessMitigationPolicy(process: Pointer, policy: Int, to: IntByReference, size: com.sun.jna.platform.win32.BaseTSD.SIZE_T): Boolean
         fun GetCurrentPackageFamilyName(size: IntByReference, name: CharArray): Int
     }
 
