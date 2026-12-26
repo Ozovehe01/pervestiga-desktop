@@ -1,0 +1,25 @@
+name: Film
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [film/**, .github/workflows/film.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: film, cancel-in-progress: true }
+jobs:
+  film:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the app
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Ozovehe01/pervestiga-desktop/releases/download/windows/Pervestiga-Setup.exe -OutFile "$env:RUNNER_TEMP\Setup.exe"
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress | Select-Object -Last 3 }
+          windows/install.ps1 "$env:RUNNER_TEMP\Setup.exe"
+      - name: Film it
+        shell: pwsh
+        run: film/film.ps1 "$env:LOCALAPPDATA\PervestigaApp\Pervestiga.exe" "$env:RUNNER_TEMP\film"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: film, path: "${{ runner.temp }}/film", retention-days: 3 }
