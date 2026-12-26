@@ -6,6 +6,10 @@ Expand-Archive "$PSScriptRoot\seed.zip" "$env:RUNNER_TEMP\seed" -Force
 Copy-Item "$env:RUNNER_TEMP\seed\Pervestiga" $env:USERPROFILE -Recurse -Force
 $own = "$env:LOCALAPPDATA\Pervestiga"; New-Item -ItemType Directory -Force $own | Out-Null
 Copy-Item "$env:RUNNER_TEMP\seed\notes" $own -Recurse -Force; Copy-Item "$env:RUNNER_TEMP\seed\settings.json" $own -Force
+foreach ($k in "AppsUseLightTheme", "SystemUsesLightTheme") { Set-ItemProperty HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize $k 0 -Type DWord }
+Set-ItemProperty HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search SearchboxTaskbarMode 0 -Type DWord -ErrorAction SilentlyContinue
+Get-Process explorer | Stop-Process -Force; Start-Sleep 6
+foreach ($d in "PowerShell", "WindowsPowerShell") { $f = Join-Path ([Environment]::GetFolderPath("MyDocuments")) $d; New-Item -ItemType Directory -Force $f | Out-Null; 'function prompt { "$(Split-Path -Leaf (Get-Location))> " }' | Set-Content "$f\Microsoft.PowerShell_profile.ps1" }
 . (Join-Path $PSScriptRoot "..\windows\hand.ps1")
 foreach ($r in (2560, 1440), (1920, 1080)) { try { Set-DisplayResolution -Width $r[0] -Height $r[1] -Force; Start-Sleep 2; if ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width -eq $r[0]) { break } } catch { Write-Host "$_" } }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Write-Host "The screen: $screen"
@@ -19,14 +23,18 @@ function Mark($n) { $s = "{0:n2} {1}" -f ((Get-Date) - $t0).TotalSeconds, $n; Wr
 function Say($text, $rest = 500) { foreach ($c in $text.ToCharArray()) { [Look.Hand]::Type("$c"); Start-Sleep -Milliseconds (Get-Random -Min 12 -Max 42) }; Start-Sleep -Milliseconds $rest }
 function Go($x, $y) { $p = [System.Windows.Forms.Cursor]::Position; foreach ($i in 1..36) { $k = $i / 36; $e = $k * $k * (3 - 2 * $k); [void][Look.Hand]::SetCursorPos([int]($p.X + ($x - $p.X) * $e), [int]($p.Y + ($y - $p.Y) * $e)); Start-Sleep -Milliseconds 14 }; Start-Sleep -Milliseconds 250 }
 function Tap([byte]$k, $n = 1) { foreach ($i in 1..$n) { [Look.Hand]::Key($k, $false); [Look.Hand]::Key($k, $true); Start-Sleep -Milliseconds 90 } }
+[void]$keys.AppActivate("Pervestiga"); Start-Sleep 1; Write-Host "In front: $([Look.Hand]::Front())"
 $w = [Look.Hand]::Inside(); $wide = $w.Right - $w.Left; Write-Host "Inside: $($w.Left) $($w.Top) $($w.Right) $($w.Bottom)"
+function Press($x, $y) { P $x $y; $c = [System.Windows.Forms.Cursor]::Position; [Look.Hand]::Press($c.X, $c.Y) }
+function Roll($n) { foreach ($i in 1..[math]::Abs($n)) { [Look.Hand]::mouse_event(0x800, 0, 0, [uint32]([int64](120 * [math]::Sign($n)) -band 0xffffffffL), [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 } }
 function P($x, $y) { Go ([int]($w.Left + $x * $scale)) ([int]($w.Top + $y * $scale)) }
 try {
     Mark "write"
-    P 640 235; [Look.Hand]::Press([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)
+    Press 520 180; Start-Sleep -Milliseconds 500; P 1150 480
     Say "Two spirals of points, wound round each other. How many layers does it take to tell them apart?"
     Enter 200; Enter 200
-    Say "I expect three." 700
+    Say "I expect three." 1500
+    if (-not (Wait-For "The words are in the note" 10 { (Get-Content "$note\note.md" -Raw) -match "expect three" })) { Mark "no-words"; throw "Nothing was written" }
     Mark "code"
     Hold $alt 0x0D 1300
     $lines = 'from spirals import score, show, train', '', 'nets = [train(layers) for layers in (1, 2, 3)]', 'print("layers  right")', 'for net in nets: print(f"{net.layers:>6}  {score(net):.3f}")', 'show(nets)'
@@ -39,18 +47,19 @@ try {
     Tap 0x08; Start-Sleep -Milliseconds 300; Say "4" 300; Mark "changed"
     $before = (Get-ChildItem "$note\results" -Recurse -Filter "figure-1*" | Select-Object -First 1).LastWriteTime
     [void](Wait-For "It ran again by itself" 60 { (Get-ChildItem "$note\results" -Recurse -Filter "figure-1*" -ErrorAction SilentlyContinue | Select-Object -First 1).LastWriteTime -gt $before }); Mark "again"
-    Start-Sleep 5; Mark "terminal"
+    Start-Sleep 5; Mark "top"; P 900 400; Roll 30; Start-Sleep 1; Press 517 144; Start-Sleep 1; Mark "marked"
+    P 1150 480; Start-Sleep 1; Mark "terminal"
     Hold $ctrl 0xC0 3500
-    Say "dir" 300; Enter 2500; Say "python widths.py" 400; Enter 1000; Mark "widths"; Start-Sleep 14; Mark "widths-done"
+    Say "dir -Name" 300; Enter 2500; Say "python widths.py" 400; Enter 1000; Mark "widths"; Start-Sleep 14; Mark "widths-done"
     Hold $ctrl 0xC0 900; Mark "folder"
     Start-Process explorer.exe "`"$note`""; Start-Sleep 5; Mark "folder-open"; Start-Sleep 3
     Get-Process explorer | Where-Object MainWindowTitle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 2
     [void]$keys.AppActivate("Pervestiga"); Start-Sleep 1; Mark "link"
-    P 640 262; [Look.Hand]::Press([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y); Tap 0x23
+    Press 330 243; Hold $ctrl 0x23 300; P 800 500
     Enter 200; Enter 200; Say "Next: [[How narrow" 1500; Mark "link-list"; Enter 1500; Mark "linked"
     foreach ($k in ($ctrl, 0x10, 0x47)) { [Look.Hand]::Key($k, $false) }; foreach ($k in (0x47, 0x10, $ctrl)) { [Look.Hand]::Key($k, $true) }
     Start-Sleep 5; Mark "map"
-    P 700 420; P 820 330; P 620 300; Start-Sleep 2; Mark "end"
+    Press 1345 634; Press 1345 634; Mark "map-near"; P 760 430; Start-Sleep 1; P 840 330; Start-Sleep 2; Mark "end"
 } finally {
     Start-Sleep 1; Stop-Process -Id $f.Id; Start-Sleep 2; Get-Item "$To\film.mkv" | Select-Object Length
     Get-ChildItem $note -Recurse -File -ErrorAction SilentlyContinue | Where-Object FullName -NotMatch "\\.venv" | ForEach-Object { $_.FullName.Substring($note.Length) }
