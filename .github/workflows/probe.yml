@@ -1,0 +1,28 @@
+name: Probe
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [probe/**, .github/workflows/probe.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: probe, cancel-in-progress: true }
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { guard: [0, 1] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pervestiga-windows, path: got, run-id: 51940262113, github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          $p = Start-Process (Get-ChildItem got -Recurse -Filter *.exe | Select-Object -First 1).FullName -ArgumentList "/qn" -PassThru -Wait; "setup $($p.ExitCode)"
+          Get-Process Pervestiga -ErrorAction SilentlyContinue | Stop-Process -Force
+          $at = "C:\pv-guard"; New-Item -ItemType Directory $at | Out-Null; Copy-Item "$env:LOCALAPPDATA\PervestigaApp" "$at\app" -Recurse; Copy-Item probe\as.ps1 $at
+          $word = "Pv-" + [guid]::NewGuid(); $sec = ConvertTo-SecureString $word -AsPlainText -Force
+          New-LocalUser pvperson -Password $sec | Out-Null; Add-LocalGroupMember -SID "S-1-5-32-545" -Member pvperson -ErrorAction SilentlyContinue
+          icacls $at /grant "pvperson:(OI)(CI)F" /T /Q | Out-Null
+          $who = New-Object System.Management.Automation.PSCredential("pvperson", $sec)
+          $p = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$at\as.ps1", "${{ matrix.guard }}" -Credential $who -LoadUserProfile -WorkingDirectory $at -RedirectStandardOutput "$at\out.txt" -RedirectStandardError "$at\err.txt" -PassThru; $null = $p.Handle
+          if (-not $p.WaitForExit(400000)) { $p.Kill() }
+          Get-Content "$at\out.txt", "$at\err.txt"
