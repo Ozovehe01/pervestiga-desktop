@@ -52,7 +52,7 @@ abstract class WindowTest {
     @get:Rule val tmp = TemporaryFolder()
     /** Where its account is. */
     protected open val site: app.pervestiga.desktop.Site get() = app.pervestiga.desktop.Site.ours
-    private val computer = object : Computer {
+    protected val computer = object : Computer {
         override val own get() = File(tmp.root, "own")
         override val notes get() = File(tmp.root, "notes")
         override fun shell(environment: File?, work: File) = ShellStart(emptyList())

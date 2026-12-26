@@ -148,8 +148,9 @@ class DataPagesTest : WindowTest() {
     }
 
     @Test fun huggingFaceIsConnectedInTheBrowser() = runBlocking {
-        signIn()
-        val going = CoroutineScope(Dispatchers.IO).let { s -> kotlinx.coroutines.CompletableDeferred<Unit>().also { d -> s.launch { try { bench.cloud.connectHuggingFace(); d.complete(Unit) } catch (e: Exception) { d.completeExceptionally(e) } } } }
+        val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val cloud = app.pervestiga.desktop.Cloud(app.pervestiga.desktop.Account(File(tmp.root, "hf"), computer, site) { opened += it }.also { it.signIn("ada@example.com", "secret") }, site)
+        val going = CoroutineScope(Dispatchers.IO).let { s -> kotlinx.coroutines.CompletableDeferred<Unit>().also { d -> s.launch { try { cloud.connectHuggingFace(); d.complete(Unit) } catch (e: Exception) { d.completeExceptionally(e) } } } }
         until("asked for the way") { asked.any { "/api/connect/app" in it } }
         val b = Json.parseToJsonElement(asked.first { "/api/connect/app" in it }.substringAfter("app ")) as JsonObject
         val port = b.getValue("port").toString().toInt(); val mark = (b.getValue("nonce") as JsonPrimitive).content
@@ -159,7 +160,8 @@ class DataPagesTest : WindowTest() {
         visit("p=hf&n=$mark&r=sealed")
         kotlinx.coroutines.withTimeout(5_000) { going.await() }
         assertTrue(asked.any { "/api/connect/finish" in it && "sealed" in it })
-        assertEquals("ada", bench.cloud.huggingFace().user)
+        assertTrue(opened.single().endsWith("/go"))
+        assertEquals("ada", cloud.huggingFace().user)
     }
 
     @Test fun whatOthersShare() {
