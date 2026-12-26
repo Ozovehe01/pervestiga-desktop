@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import kotlinx.coroutines.launch
 import app.pervestiga.core.ErrorFacts
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.StatusFailure
@@ -31,6 +32,31 @@ class Site(val web: String, val accounts: String, val key: String, val github: S
 
 /** The answer was no. What the user is told of it is [said]. */
 class Refused(message: String, override val status: Int, override val code: String? = null, override val retryAfter: Double? = null) : Exception(message), StatusFailure
+
+/** A port of this computer's own that nothing listens at. */
+suspend fun freePort(): Int = withContext(Dispatchers.IO) { java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort } }
+
+/**
+ * Has the user do something in their own browser that ends at [port] here, which only answers while this waits. [take] has
+ * what came back: true when it was that, null when it was another program's knock on the door, which ends nothing.
+ */
+suspend fun throughBrowser(port: Int, address: String, unfinished: String, take: suspend (Map<String, String>) -> Boolean?) {
+    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+    kotlinx.coroutines.withTimeoutOrNull(10 * 60_000L) {
+        kotlinx.coroutines.coroutineScope {
+            val waiting = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                app.pervestiga.core.catchReturn(port) { came ->
+                    val q = came.substringAfter('?', "").split('&').associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+                    val why = try { if (take(q) == null) return@catchReturn "This isn’t what Pervestiga started."; null } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e, "sign_in") }
+                    if (why == null) done.complete(Unit) else done.completeExceptionally(FriendlyException(why))
+                    why
+                }
+            }
+            app.pervestiga.ui.openOutside(address)
+            try { done.await() } finally { waiting.cancel() }
+        }
+    } ?: throw FriendlyException(unfinished)
+}
 
 class Answer(val status: Int, val text: String, val retryAfter: Double?) { val ok get() = status in 200..299 }
 

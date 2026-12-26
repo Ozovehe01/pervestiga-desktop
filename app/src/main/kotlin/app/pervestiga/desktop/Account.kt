@@ -169,30 +169,13 @@ class Account(private val file: File, private val computer: Computer, private va
         val secret = random()
         val mark = random()
         val proof = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()))
-        val port = withContext(Dispatchers.IO) { ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort } }
+        val port = freePort()
         val back = "http://127.0.0.1:$port/signed-in?mark=$mark"
-        val done = CompletableDeferred<Unit>()
-        val came = withTimeoutOrNull(10 * 60_000L) {
-            coroutineScope {
-                val waiting = launch(start = CoroutineStart.UNDISPATCHED) {
-                    catchReturn(port) { address ->
-                        val q = query(address)
-                        // Another program's knock on the door ends nothing.
-                        if (q["mark"] != mark) return@catchReturn "This sign-in isn’t the one Pervestiga started."
-                        val code = q["code"]
-                        val why = if (code == null) DIDNT_FINISH else try {
-                            enter(ask("POST", "/auth/v1/token?grant_type=pkce", buildJsonObject { put("auth_code", code); put("code_verifier", secret) }))
-                            null
-                        } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e, "sign_in") }
-                        if (why == null) done.complete(Unit) else done.completeExceptionally(FriendlyException(why))
-                        why
-                    }
-                }
-                open("${site.accounts}/auth/v1/authorize?provider=google&redirect_to=${url(back)}&code_challenge=$proof&code_challenge_method=s256")
-                try { done.await() } finally { waiting.cancel() }
-            }
+        throughBrowser(port, "${site.accounts}/auth/v1/authorize?provider=google&redirect_to=${url(back)}&code_challenge=$proof&code_challenge_method=s256", DIDNT_FINISH) { q ->
+            if (q["mark"] != mark) return@throughBrowser null
+            enter(ask("POST", "/auth/v1/token?grant_type=pkce", buildJsonObject { put("auth_code", q["code"] ?: throw FriendlyException(DIDNT_FINISH)); put("code_verifier", secret) }))
+            true
         }
-        if (came == null) throw FriendlyException(DIDNT_FINISH)
     }
 
     /** What a run in the cloud ended with is on this computer now: our copy of it goes. */
@@ -205,9 +188,7 @@ class Account(private val file: File, private val computer: Computer, private va
         runCatching { ask("POST", "/auth/v1/logout?scope=local", token = k.token) }.onFailure { if (it is CancellationException) throw it }
     }
 
-    private fun random() = ByteArray(32).also(SecureRandom()::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+    internal fun random() = ByteArray(32).also(SecureRandom()::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
     private fun url(s: String) = URLEncoder.encode(s, "UTF-8")
-    private fun query(address: String) = address.substringAfter('?', "").split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
-
     private companion object { const val DIDNT_FINISH = "Google sign-in didn’t finish. Try again." }
 }

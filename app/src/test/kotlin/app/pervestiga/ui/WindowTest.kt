@@ -83,7 +83,7 @@ abstract class WindowTest {
         fun click(at: Offset, times: Int = 1) = repeat(times) {
             scene.sendPointerEvent(PointerEventType.Move, at); scene.sendPointerEvent(PointerEventType.Press, at); draw(); scene.sendPointerEvent(PointerEventType.Release, at); draw()
         }
-        fun click(what: String) = click(wait(what).boundsInRoot.center)
+        fun click(what: String, last: Boolean = false) { wait(what); draw(); click((if (last) nodes().last { n -> said(n).any { what in it } } else find(what)!!).boundsInRoot.center) }
         /** Writes in the field that has the keys, or in the only one there is to write in now. */
         fun type(text: String) = nodes().filter { it.config.getOrNull(SemanticsActions.SetText) != null }.last().config.getOrNull(SemanticsActions.SetText)!!.action!!(androidx.compose.ui.text.AnnotatedString(text)).also { draw() }
         fun keep(name: String) { System.getProperty("shots")?.let { dir -> File(dir).mkdirs(); draw(); scene.render(at).use { File(dir, "$name.png").writeBytes(it.encodeToData()!!.bytes) } } }

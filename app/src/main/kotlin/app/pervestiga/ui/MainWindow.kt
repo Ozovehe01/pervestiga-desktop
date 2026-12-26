@@ -97,6 +97,8 @@ class MainWindow(private val desk: Desk) {
                             null -> if (page == null) Nothing()
                             is Desk.Over.Map -> androidx.compose.runtime.key(o) { MapPage(desk, o.around) }
                             Desk.Over.Figures -> FiguresPage(desk)
+                            Desk.Over.Data -> DataPage(desk)
+                            Desk.Over.Models -> ModelsPage(desk)
                         }
                         if (page != null) androidx.compose.runtime.key(page) {
                             // Folded or not, the note takes what changes in its folder, and is where it was left.

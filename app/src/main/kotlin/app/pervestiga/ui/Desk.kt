@@ -42,6 +42,9 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         /** How the notes connect. [around]: the note it is about. */
         data class Map(val around: String? = null) : Over
         data object Figures : Over
+        /** What the open note reads, and where to find more. */
+        data object Data : Over
+        data object Models : Over
     }
     fun show(o: Over) { page?.write(); told = null; over = o }
     fun back() { over = null }
@@ -134,6 +137,7 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         bench.cells.resume()
         bench.sync.begin()
         bench.log.begin()
+        bench.datasets.begin()
         val d = library.data.value
         (settings.note?.takeIf { it in d.notes } ?: d.index().firstOrNull()?.id)?.let(::open)
     }
@@ -178,13 +182,28 @@ class Desk(val bench: Workbench, val ui: CoroutineScope) {
         page?.takeIf { it.id == noteId }?.write()
         open(library.attempt(noteId, change))
     }
-    /** Scripts and notebooks the user has become a note, each a cell of it. */
-    fun import(project: String? = null) = tried {
+    /** The files the user chooses, in the system's own window for it. */
+    fun choose(title: String, then: suspend (List<java.io.File>) -> Unit) = tried {
         delay(60) // as for export
         val window = java.awt.Frame.getFrames().firstOrNull { it.isShowing }
-        val files = java.awt.FileDialog(window, "Import", java.awt.FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }.files.toList()
-        if (files.isNotEmpty()) import(files, project)
+        val files = java.awt.FileDialog(window, title, java.awt.FileDialog.LOAD).apply { isMultipleMode = true; isVisible = true }.files.toList()
+        if (files.isNotEmpty()) then(files)
     }
+
+    /** The notes other people share with the user. */
+    var withMe by mutableStateOf<List<app.pervestiga.core.SharedWithMe>>(emptyList()); private set
+    suspend fun lookWithMe() { withMe = if (bench.account.who.value == null) emptyList() else try { bench.shares.withMe() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { withMe } }
+    fun respond(s: app.pervestiga.core.SharedWithMe, accept: Boolean) = tried { bench.shares.respond(s.noteId, accept); lookWithMe() }
+
+    /** Hugging Face, connected in the user's browser. */
+    var huggingFace by mutableStateOf<app.pervestiga.desktop.Cloud.HuggingFace?>(null); private set
+    var connecting by mutableStateOf(false); private set
+    suspend fun lookHuggingFace() { huggingFace = if (bench.account.who.value == null) null else try { bench.cloud.huggingFace() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { huggingFace } }
+    fun connectHuggingFace() { if (!connecting) { connecting = true; tried { try { bench.cloud.connectHuggingFace(); lookHuggingFace() } finally { connecting = false } } } }
+    fun leaveHuggingFace() = tried { bench.cloud.leaveHuggingFace(); lookHuggingFace() }
+
+    /** Scripts and notebooks the user has become a note, each a cell of it. */
+    fun import(project: String? = null) = choose("Import") { import(it, project) }
     suspend fun import(files: List<java.io.File>, project: String?) {
         val read = kotlinx.coroutines.withContext(Dispatchers.IO) { files.map { f -> if (f.length() > app.pervestiga.core.MAX_UPLOAD_BYTES) app.pervestiga.core.tooLarge(f.name) else app.pervestiga.core.prepareUpload(f.name, f.readBytes()) } }
         val no = read.filterIsInstance<app.pervestiga.core.UploadResult.Failed>()

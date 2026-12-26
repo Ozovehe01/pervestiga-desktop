@@ -28,6 +28,7 @@ class Workbench(val computer: Computer, val scope: CoroutineScope = CoroutineSco
         if (!move) { settle(id); true }
         else with(id).let { all -> if (all.any(::busy) || all.any(::used)) false else away(all) { library.place(id, project, parent) } }
     }
+    val datasets = Datasets(library, account, scope).also { cells.place = it::place }
     val log = RunLog(library, account, sync, scope).also { cells.kept = it::keep }
     val shares = Shares(account, cloud, sync, site)
     val github = GitHub(File(computer.own, "github"), computer, site.githubApi, site.github)

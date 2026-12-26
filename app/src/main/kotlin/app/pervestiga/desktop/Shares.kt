@@ -1,5 +1,6 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.SharedWithMe
 import app.pervestiga.core.FriendlyException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
@@ -47,6 +48,11 @@ class Shares(private val account: Account, private val cloud: Cloud, private val
     private suspend fun <T> said(what: suspend () -> T): T = try { what() } catch (e: Refused) {
         if (e.code in setOf("P0002", "22023")) throw FriendlyException(e.message!!.trimEnd('.') + ".") else throw e
     }
+
+    /** The notes other people share with the user, and those they were asked to read. */
+    suspend fun withMe(): List<SharedWithMe> = json.decodeFromString(ListSerializer(SharedWithMe.serializer()), call("shared_with_me", buildJsonObject { }))
+    suspend fun respond(noteId: String, accept: Boolean) { call("share_respond", buildJsonObject { put("note", noteId); put("accept", accept) }) }
+    fun link(s: SharedWithMe) = "${site.web}/s/${s.token}"
 
     suspend fun of(noteId: String): Share? = rows("GET", "?note_id=eq.$noteId")
     suspend fun readers(noteId: String): List<Reader> = json.decodeFromString(ListSerializer(Reader.serializer()), call("share_people", buildJsonObject { put("note", noteId) }))

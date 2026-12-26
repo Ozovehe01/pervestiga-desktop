@@ -29,7 +29,7 @@ import app.pervestiga.core.localLinks
 // What shows all the notes at once, in the note's place: the map of how they connect, and the figures they made.
 
 @Composable
-private fun Top(title: String, about: String, desk: Desk, tools: @Composable RowScope.() -> Unit = {}) =
+internal fun Top(title: String, about: String, desk: Desk, tools: @Composable RowScope.() -> Unit = {}) =
     Row(Modifier.fillMaxWidth().height(BAR).bottomLine(t.line).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, Modifier.weight(1f, fill = false), style = Type.sm.copy(fontWeight = FontWeight.Medium), color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)

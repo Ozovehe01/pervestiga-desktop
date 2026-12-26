@@ -86,6 +86,8 @@ class Cells(private val computer: Computer, private val library: Library, privat
     /** Told when a run of a cell has ended, before it is saved as the one of that time. */
     internal var ended: (String, String, String?) -> Unit = { _, _, _ -> }
 
+    /** Has what the code names where it runs. */
+    internal var place: suspend (String, File, (String) -> Unit) -> Unit = { _, _, _ -> }
     /** Told of a run that is its cell's last now, with the code it was of. */
     internal var kept: suspend (String, String, String, LastRun) -> Unit = { _, _, _, _ -> }
 
@@ -147,6 +149,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
             val began = System.currentTimeMillis()
             val result = try {
                 val environment = environments.make(dir) { status -> now(cellId) { it.copy(status = status) } }
+                place(cell.content, dir) { status -> now(cellId) { it.copy(status = status) } }
                 now(cellId) { it.copy(status = "Running", since = System.currentTimeMillis()) }
                 process(cell.content, dir, environment, out, printed)
             } catch (e: kotlinx.coroutines.CancellationException) {

@@ -1,5 +1,6 @@
 package app.pervestiga.ui
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -70,6 +71,8 @@ fun FoldedSidebar(desk: Desk) {
             IconBtn(Icons.Plus, "New note  Ctrl N", { desk.newNote(desk.page?.let { data.notes[it.id]?.projectId }) })
             IconBtn(Icons.Map, "Map  Ctrl Shift G", { desk.show(Desk.Over.Map()) }, tint = if (desk.over is Desk.Over.Map) t.fg else null)
             IconBtn(Icons.Image, "Figures", { desk.show(Desk.Over.Figures) }, tint = if (desk.over == Desk.Over.Figures) t.fg else null)
+            IconBtn(Icons.Database, "Data", { desk.show(Desk.Over.Data) }, tint = if (desk.over == Desk.Over.Data) t.fg else null)
+            IconBtn(Icons.Cube, "Models", { desk.show(Desk.Over.Models) }, tint = if (desk.over == Desk.Over.Models) t.fg else null)
             Spacer(Modifier.weight(1f))
             Update(desk) { said, does, act -> if (does != null) IconBtn(Icons.Download, "$said. $does", act) }
             SettingsMenu(desk)
@@ -88,6 +91,8 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
     val terms = searchTerms(query)
     val running = remember(going, data.cells) { going.keys.mapNotNullTo(HashSet()) { data.cells[it]?.noteId } }
 
+    val who by desk.bench.account.who.collectAsState()
+    LaunchedEffect(who?.id) { while (true) { desk.lookWithMe(); if (who == null) break; delay(5 * 60_000L) } }
     LaunchedEffect(desk.finding) { if (desk.finding) { runCatching { find.requestFocus() }; desk.finding = false } }
     Column(modifier.fillMaxHeight().background(t.shell)) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -108,6 +113,8 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
         Column(Modifier.padding(top = 8.dp)) {
             Place(Icons.Map, "Map", "Ctrl Shift G", desk.over is Desk.Over.Map) { desk.show(Desk.Over.Map()) }
             Place(Icons.Image, "Figures", null, desk.over == Desk.Over.Figures) { desk.show(Desk.Over.Figures) }
+            Place(Icons.Database, "Data", null, desk.over == Desk.Over.Data) { desk.show(Desk.Over.Data) }
+            Place(Icons.Cube, "Models", null, desk.over == Desk.Over.Models) { desk.show(Desk.Over.Models) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (terms.isEmpty()) "Notes" else "Found", Modifier.weight(1f), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.faint)
@@ -154,6 +161,16 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
                     if (!folded) items(inside, key = { it.note.id }) { NoteEntry(desk, it, it.note.id in running, data.projects) { a -> asked = a } }
                 }
                 if (data.notes.isEmpty() && data.projects.isEmpty()) item { Muted("No notes yet.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = t.faint) }
+                val (invited, shared) = desk.withMe.partition { it.pending }
+                if (invited.isNotEmpty()) item(key = "invited") { Heading("Invitations") }
+                items(invited, key = { "invited ${it.noteId}" }) { s ->
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp)) {
+                        Text("${by(s)} shared “${s.title.ifBlank { "Untitled" }}”", Modifier.plainClick { openOutside(desk.bench.shares.link(s)) }, style = Type.sm, color = t.fg)
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { TextBtn("Accept", { desk.respond(s, true) }, strong = true); TextBtn("Decline", { desk.respond(s, false) }) }
+                    }
+                }
+                if (shared.isNotEmpty()) item(key = "shared") { Heading("Shared with me") }
+                items(shared, key = { "shared ${it.noteId}" }) { s -> Entry(s.title.ifBlank { "Untitled" }, false, { openOutside(desk.bench.shares.link(s)) }, under = by(s)) }
             }
         }
         Update(desk) { said, does, act ->
@@ -179,6 +196,10 @@ fun Sidebar(desk: Desk, find: FocusRequester, modifier: Modifier = Modifier) {
 }
 
 /** What shows all the notes at once. */
+@Composable
+private fun Heading(text: String) = Text(text, Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.faint)
+private fun by(s: app.pervestiga.core.SharedWithMe) = s.author?.let { "@$it" } ?: "Someone"
+
 @Composable
 private fun Place(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, keys: String?, chosen: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }

@@ -1,5 +1,15 @@
 package app.pervestiga.desktop
 
+import app.pervestiga.core.OfferException
+import app.pervestiga.core.LabReply
+import app.pervestiga.core.LabPushed
+import app.pervestiga.core.LabList
+import app.pervestiga.core.LabEntry
+import app.pervestiga.core.Lab
+import app.pervestiga.core.FoundFiles
+import app.pervestiga.core.FoundDatasets
+import app.pervestiga.core.DataPlaces
+import app.pervestiga.core.DATA_SOURCES
 import app.pervestiga.core.FixAnswer
 import app.pervestiga.core.FixRequest
 import app.pervestiga.core.AgentReply
@@ -49,7 +59,7 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
         fun word(name: String) = o?.get(name) as? JsonPrimitive
         val after = word("retryAfter")?.doubleOrNull ?: a.retryAfter
         val error = word("error")?.contentOrNull
-        if (word("code")?.contentOrNull == "notice" && !error.isNullOrBlank()) throw Notice(error, after)
+        if (word("code")?.contentOrNull == "notice" && !error.isNullOrBlank()) throw word("offer")?.contentOrNull?.let { OfferException(error, it) } ?: Notice(error, after)
         throw Refused("$path answered ${a.status}", a.status, word("code")?.contentOrNull, after)
     }
 
@@ -84,17 +94,49 @@ class Cloud(private val account: Account, private val site: Site = Site.ours) {
     suspend fun papers(words: String, since: Int?): PaperFind = ask("GET", "/api/papers/search?q=${q(words)}" + (since?.let { "&since=$it" } ?: ""), null, PaperFind.serializer())
     suspend fun models(words: String, task: String?): List<FoundModel> = ask("GET", "/api/lab/models?q=${q(words)}" + (task?.let { "&task=${q(it)}" } ?: ""), null, FoundModels.serializer()).models
 
-    @Serializable private data class Dataset(val source: String, val id: String, val title: String, val detail: String = "")
-    @Serializable private data class Datasets(val results: List<Dataset> = emptyList(), val missed: List<String> = emptyList())
-    @Serializable private data class DataFile(val name: String, val size: Long = 0, val url: String)
-    @Serializable private data class DataFiles(val files: List<DataFile> = emptyList())
-    private val sources = mapOf("hf" to "Hugging Face", "zenodo" to "Zenodo", "openml" to "OpenML", "dataverse" to "Harvard Dataverse", "figshare" to "figshare")
+    @Serializable private data class Link(val url: String)
+    /** Models and Find datasets, as the pages both apps share ask for them. */
+    val data: DataPlaces = object : DataPlaces {
+        override suspend fun search(words: String) = ask("GET", "/api/data/search?q=${q(words)}", null, FoundDatasets.serializer())
+        override suspend fun files(source: String, id: String) = ask("GET", "/api/data/search?source=$source&id=${q(id)}", null, FoundFiles.serializer()).files
+    }
+    val lab: Lab = object : Lab {
+        override suspend fun list() = ask("GET", "/api/lab", null, LabList.serializer()).entries
+        override suspend fun models(words: String, task: String?) = this@Cloud.models(words, task)
+        override suspend fun get(repo: String) { answer("POST", "/api/lab/get", buildJsonObject { put("repo", repo) }) }
+        override suspend fun download(path: String, kind: String) = ask("POST", "/api/lab/download", buildJsonObject { put("path", path); put("kind", kind) }, Link.serializer()).url
+        override suspend fun ask(path: String, kind: String, base: String?, prompt: String) = ask("POST", "/api/lab/try", buildJsonObject { put("path", path); put("kind", kind); if (!base.isNullOrEmpty()) put("base", base); put("prompt", prompt) }, LabReply.serializer())
+        override suspend fun push(e: LabEntry, repo: String, private: Boolean) = ask("POST", "/api/lab/push", buildJsonObject {
+            put("path", e.path); put("kind", e.kind); if (!e.base.isNullOrEmpty()) put("base", e.base); e.generates?.let { put("generates", it) }; put("repo", repo); put("private", private)
+        }, LabPushed.serializer())
+    }
+
+    /** The user's Hugging Face account, once it is connected: for gated and private models, and to put their own there. */
+    @Serializable data class HuggingFace(@SerialName("hf") val on: Boolean = false, @SerialName("hfUser") val user: String? = null)
+    suspend fun huggingFace(): HuggingFace = ask("GET", "/api/data-keys", null, HuggingFace.serializer())
+    suspend fun leaveHuggingFace() { account.rows("POST", "/rest/v1/rpc/set_data_tokens", buildJsonObject { put("hf_token", "") }) }
+    /** Connects it in the user's browser, which ends at an address of this computer's own that only answers while this waits. */
+    suspend fun connectHuggingFace() {
+        val mark = account.random()
+        val port = freePort()
+        val link = ask("POST", "/api/connect/app", buildJsonObject { put("provider", "hf"); put("nonce", mark); put("port", port) }, Link.serializer()).url
+        val didnt = "Hugging Face wasn’t connected. Try again."
+        throughBrowser(port, link, didnt) { q ->
+            when {
+                q["n"] != mark -> null // another program's knock on the door
+                q["r"] == null -> throw FriendlyException(if (q["error"] == "cancelled") "Nothing was connected." else didnt)
+                else -> { answer("POST", "/api/connect/finish", buildJsonObject { put("r", q.getValue("r")) }); true }
+            }
+        }
+    }
+
+    private val sources = DATA_SOURCES
     /** Datasets for these words, or the files of one that was found ("zenodo:123"). */
     suspend fun datasets(words: String): DatasetFind {
         val of = words.trim()
         if (of.substringBefore(':') in sources && of.substringAfter(':', "").isNotBlank())
-            return DatasetFind.Files(of, ask("GET", "/api/data/search?source=${of.substringBefore(':')}&id=${q(of.substringAfter(':').trim())}", null, DataFiles.serializer()).files.map { FoundData(it.name, it.url, it.size) })
-        val r = ask("GET", "/api/data/search?q=${q(of)}", null, Datasets.serializer())
+            return DatasetFind.Files(of, ask("GET", "/api/data/search?source=${of.substringBefore(':')}&id=${q(of.substringAfter(':').trim())}", null, FoundFiles.serializer()).files.map { FoundData(it.name, it.url, it.size) })
+        val r = ask("GET", "/api/data/search?q=${q(of)}", null, FoundDatasets.serializer())
         return DatasetFind.Datasets(r.results.map { FoundRef("${it.source}:${it.id}", it.title, sources[it.source] ?: it.source, it.detail) }, r.missed.map { sources[it] ?: it })
     }
 }
