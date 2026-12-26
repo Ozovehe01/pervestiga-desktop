@@ -77,7 +77,7 @@ class Cells(private val computer: Computer, private val library: Library, privat
     /** What runs a cell, put where Python can read it. */
     private val runner: File by lazy {
         val dir = File(own, "python").apply { mkdirs() }
-        for (name in listOf("cell.py", "pv_capture.py", "pv_desktop.py")) File(dir, name).writeBytes(Cells::class.java.getResourceAsStream("/python/$name")!!.use { it.readBytes() })
+        for (name in listOf("cell.py", "pv_capture.py", "pv_lacking.py", "pv_desktop.py")) File(dir, name).writeBytes(Cells::class.java.getResourceAsStream("/python/$name")!!.use { it.readBytes() })
         File(dir, "pv_desktop.py")
     }
 

@@ -276,6 +276,9 @@ class Library(val root: File, private val own: File, private val now: () -> Inst
         create(new.title, new.projectId, new.id, new.parentId)
         state.update { d -> d.copy(notes = d.notes + (new.id to d.notes.getValue(new.id).copy(notes = new.notes, derivedFrom = new.derivedFrom))) }
         ops.drop(1).forEach(::change)
+        // The files its code imports and reads come with it.
+        val left = still(listOf(from, new.id).sorted()) { withContext(Dispatchers.IO) { NoteBook.bring(folder(from), folder(new.id), subFolders(from)) } }
+        left.forEach { say(new.id, it) }
         inStep(new.id)
         return new.id
     }

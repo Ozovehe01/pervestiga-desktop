@@ -36,7 +36,7 @@ dependencies {
 tasks.processResources {
     into("font") { from(shared.resolve("app/src/main/res/font")) { include("*.ttf") } }
     from(shared.resolve("app/pervestiga.properties"))
-    into("python") { from(shared.resolve("app/src/main/python/pv_capture.py"), shared.resolve("engine/src/main/resources/linux/cell.py")) }
+    into("python") { from(shared.resolve("app/src/main/python/pv_capture.py"), shared.resolve("engine/src/main/resources/linux/cell.py"), shared.resolve("engine/src/main/resources/linux/pv_lacking.py")) }
 }
 
 tasks.test {

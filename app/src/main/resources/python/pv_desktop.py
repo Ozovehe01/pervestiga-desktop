@@ -24,6 +24,7 @@ def ours(name):
 
 
 pv_capture = ours("pv_capture")
+ours("pv_lacking")
 cell = ours("cell")
 if os.environ.get("PV_UV"):
     cell.INSTALL = [os.environ["PV_UV"], "pip", "install", "-q", "--python", sys.executable]

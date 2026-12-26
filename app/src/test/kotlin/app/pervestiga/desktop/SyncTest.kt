@@ -325,7 +325,13 @@ class SyncTest {
 
     @Test fun aNewAttemptIsOneOnEveryDevice() = runBlocking {
         val (a, b, id) = both("lr = 0.1")
+        File(a.library.folder(id), "helper.py").writeText("rate = 1")
+        File(a.library.folder(id), "data/in.csv").writeText("x")
+        a.library.create("Below", null, parent = id)
         val new = a.library.attempt(id, "Lower the rate")
+        // What its code imports and reads came with it; the note's results and sub-notes didn't.
+        assertEquals("rate = 1" to "x", File(a.library.folder(new), "helper.py").readText() to File(a.library.folder(new), "data/in.csv").readText())
+        assertFalse(File(a.library.folder(new), "Below").exists())
         val n = a.library.data.value.notes.getValue(new)
         assertEquals("Loss (attempt 2)", n.title); assertEquals(id, n.derivedFrom)
         assertTrue("Lower the rate" in n.notes && "first" in n.notes)
